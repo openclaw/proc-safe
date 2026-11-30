@@ -26,7 +26,7 @@ are not established by this API's importability or `isSupported()` result.
 `WEXITED`, and `__WALL`, including non-SIGCHLD children and children created by another
 thread in the process. With a positive PID it observes only that PID; without a PID it
 observes all children. Kernels before Linux 4.7 reject `__WALL` in `waitid` options, so
-the reaper contract requires **Linux 4.7 or newer**: on older kernels
+non-consuming observation requires **Linux 4.7 or newer**: on older kernels
 `inspectChildWaitState()` raises `unsupported-platform` instead of degrading to direct
 children, `reapChild()` reports the same error when the kernel rejects its mask,
 `childObservationSupported()` returns `false`, and there is no silent fallback.
@@ -46,7 +46,7 @@ An inspection is an observation, not a retained handle. Keep ownership coordinat
 another thread or library can otherwise reap between inspection and a following
 signal or reap. In particular, **never pass a libuv-owned child to `reapChild`**.
 The caller must select an owned adopted child and inspect it before reaping.
-There is no reap-any-child operation.
+Use the positive PID form of the reaping operations while another owner still has children.
 
 `reapChild(pid)` uses nonblocking `waitpid` with `__WALL` for exactly one positive PID.
 It returns `null` while that child has no exit status, or a frozen
@@ -58,6 +58,16 @@ signals are reaped normally and retain their numeric signal without a Node name.
 `ProcSafeError` with code `operation-failed` and `details: { reason: 'not-a-child' }`.
 That includes reaping an already-reaped PID. A missing Node signal name never
 prevents a requested exited child from being reaped.
+
+A dedicated supervisor can use `collectOwnedChildExit(pid)` to consume one adopted
+child's exit, or `collectOwnedChildExit("all-owned")` to collect any remaining
+exit **after all children managed by libuv or another waiter have been joined**.
+Both forms use nonblocking `waitpid` with `__WALL`, including on Linux 4.4.
+The caller must have exclusive wait ownership of every selected PID.
+
+A collected exit returns `{ kind: "reaped", pid }`. A child without a ready exit
+returns `{ kind: "running" }`. Only kernel `ECHILD` returns `{ kind: "none" }`. After a reaped exit, check again. Only `"none"` from
+the all-owned selection confirms that no children remain.
 
 All PIDs must be positive platform integers; zero and negative group selectors are
 rejected. Linux GNU/musl x64 and arm64 are supported. Imports remain lazy everywhere;

@@ -1,7 +1,7 @@
 import type { ProcessIdentity } from "./identity.js";
 import type { DarwinCoalition } from "./darwin.js";
 import type { PageCacheResidency } from "./diagnostics.js";
-import type { ChildExit, ChildWaitState } from "./reaper.js";
+import type { ChildExit, ChildWaitState, CollectedChildExit } from "./reaper.js";
 import type { ProcessSnapshot } from "./inspect.js";
 import type { SystemdValue } from "./systemd.js";
 
@@ -52,6 +52,7 @@ export interface NativeBinding {
   isChildSubreaper?(): boolean;
   inspectChildWaitState?(pid?: number): ChildWaitState;
   reapChild?(pid: number): ChildExit | null;
+  collectOwnedChildExit?(pid?: number): CollectedChildExit;
   childObservationSupported?(): boolean;
   systemdSupported?(): boolean;
   connectSystemd?(mode: string, address: string, timeoutMs: number): Promise<NativeSystemdBus>;

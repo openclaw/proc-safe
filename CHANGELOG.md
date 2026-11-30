@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let dedicated Linux supervisors collect exclusively owned child exits and confirm shutdown on kernels that support full-class reaping, including Linux 4.4.
+
 ## 0.8.1 - 2026-11-28
 
 **Highlights:** Complete macOS x64 release-consumer validation.

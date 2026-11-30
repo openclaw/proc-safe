@@ -171,32 +171,70 @@ pub fn inspect_child_wait_state(pid: Option<i32>) -> Result<ChildWaitState> {
     })
 }
 
-#[napi]
-pub fn reap_child(pid: i32) -> Result<Option<ChildExit>> {
-    validate_pid(pid)?;
+enum Collected {
+    None,
+    Running,
+    Reaped { pid: i32, status: i32 },
+}
+
+fn collect_exit(pid: Option<i32>) -> Result<Collected> {
+    if let Some(pid) = pid {
+        validate_pid(pid)?;
+    }
     let mut status = 0_i32;
-    let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG | libc::__WALL) };
+    let result =
+        unsafe { libc::waitpid(pid.unwrap_or(-1), &mut status, libc::WNOHANG | libc::__WALL) };
     if result == 0 {
-        return Ok(None);
+        return Ok(Collected::Running);
     }
     if result < 0 {
         let error = std::io::Error::last_os_error();
-        return Err(if error.raw_os_error() == Some(libc::ECHILD) {
-            failure("operation-failed", "not-a-child")
-        } else {
-            wait_failure(error)
-        });
+        return match error.raw_os_error() {
+            Some(libc::ECHILD) => Ok(Collected::None),
+            Some(libc::EINVAL) => Err(failure(
+                "unsupported-platform",
+                "full-class child reaping requires waitpid __WALL",
+            )),
+            _ => Err(io(error)),
+        };
     }
-    if result != pid {
+    if pid.is_some_and(|pid| pid != result) {
         return Err(failure("layout-mismatch", "unexpected reaped PID"));
     }
+    if !libc::WIFEXITED(status) && !libc::WIFSIGNALED(status) {
+        return Err(failure("layout-mismatch", "unexpected child wait status"));
+    }
+    Ok(Collected::Reaped {
+        pid: result,
+        status,
+    })
+}
+
+#[napi]
+pub fn collect_owned_child_exit(pid: Option<i32>) -> Result<ChildWaitState> {
+    let (kind, pid) = match collect_exit(pid)? {
+        Collected::None => ("none", None),
+        Collected::Running => ("running", None),
+        Collected::Reaped { pid, .. } => ("reaped", Some(pid as u32)),
+    };
+    Ok(ChildWaitState {
+        kind: kind.into(),
+        pid,
+    })
+}
+
+#[napi]
+pub fn reap_child(pid: i32) -> Result<Option<ChildExit>> {
+    let status = match collect_exit(Some(pid))? {
+        Collected::None => return Err(failure("operation-failed", "not-a-child")),
+        Collected::Running => return Ok(None),
+        Collected::Reaped { status, .. } => status,
+    };
     let (exit_code, signal, signal_number) = if libc::WIFEXITED(status) {
         (Some(libc::WEXITSTATUS(status)), None, None)
-    } else if libc::WIFSIGNALED(status) {
+    } else {
         let number = libc::WTERMSIG(status);
         (None, signal_name(number).map(str::to_owned), Some(number))
-    } else {
-        return Err(failure("layout-mismatch", "unexpected reaped status"));
     };
     Ok(Some(ChildExit {
         pid: pid as u32,

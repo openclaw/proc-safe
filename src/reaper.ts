@@ -7,6 +7,11 @@ export type ChildWaitState =
   | { readonly kind: "running" }
   | { readonly kind: "exited"; readonly pid: number };
 
+export type CollectedChildExit =
+  | { readonly kind: "none" }
+  | { readonly kind: "running" }
+  | { readonly kind: "reaped"; readonly pid: number };
+
 export type ChildExit = {
   readonly pid: number;
   readonly exitCode: number | null;
@@ -54,6 +59,19 @@ export function reapChild(pid: number): ChildExit | null {
       pid: result.pid, exitCode: result.exitCode ?? null, signal: result.signal ?? null,
       signalNumber: result.signalNumber ?? null,
     });
+  } catch (error) { throw fromNativeError(error); }
+}
+
+/** Consume an owned exit. Select all children only after joining every runtime-owned child. */
+export function collectOwnedChildExit(target: number | "all-owned"): CollectedChildExit {
+  if (target !== "all-owned") validatePid(target);
+  if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
+  try {
+    const native = getNativeBinding();
+    if (!native?.collectOwnedChildExit) throw new ProcSafeError("helper-unavailable", "native child exit collection is unavailable");
+    const result = native.collectOwnedChildExit(target === "all-owned" ? undefined : target);
+    return result.kind === "reaped"
+      ? Object.freeze({ kind: "reaped", pid: result.pid }) : Object.freeze({ kind: result.kind });
   } catch (error) { throw fromNativeError(error); }
 }
 

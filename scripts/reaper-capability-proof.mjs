@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, Worker, workerData } from "node:worker_threads";
-import { childObservationSupported, inspectChildWaitState, isSupported, reapChild } from "../dist/reaper.js";
+import { childObservationSupported, collectOwnedChildExit, inspectChildWaitState, isSupported, reapChild } from "../dist/reaper.js";
 
 function verify(code) {
   assert.equal(isSupported(), true);
   assert.throws(() => inspectChildWaitState(), { code });
   assert.throws(() => inspectChildWaitState(process.pid), { code });
   assert.throws(() => reapChild(process.pid), { code });
+  assert.throws(() => collectOwnedChildExit("all-owned"), { code });
   assert.equal(childObservationSupported(), false);
   for (const operation of [inspectChildWaitState, reapChild]) {
     assert.throws(() => operation(0), { code: "invalid-argument" });
