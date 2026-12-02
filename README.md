@@ -68,7 +68,7 @@ Every capability is its own subpath, so you only load what you use.
 | [`/inspect`](docs/inspect.md) | Executable, argv, selected env keys; Darwin/Windows process census with parentage and ownership; Darwin groups and state | Darwin, Linux, Windows |
 | [`/windows-token`](docs/windows-token.md) | Is this process in an AppContainer, and which SID identifies it | Windows |
 | [`/windows-job`](docs/windows-job.md) | Spawn into a Job atomically, explicitly break away with inherited pipes, tie your lifetime to another process | Windows |
-| [`/reaper`](docs/reaper.md) | Become a subreaper, observe child wait state without consuming it, reap one specific child | Linux |
+| [`/reaper`](docs/reaper.md) | Become a subreaper, observe child wait state without consuming it, collect owned exits | Linux |
 | [`/systemd`](docs/systemd.md) | Talk to systemd over sd-bus with authenticated peers and real deadlines | Linux |
 | [`/darwin`](docs/api.md) | Which resource coalition does this process belong to | Darwin |
 | [`/diagnostics`](docs/diagnostics.md) | How much of this file is in the page cache, without faulting it in | Linux |
@@ -187,9 +187,11 @@ const state = inspectChildWaitState(adoptedPid);   // never reaps
 if (state.kind === "exited") reapChild(adoptedPid);
 ```
 
-Strict child observation requires Linux 4.7 or newer. `childObservationSupported()`
+Non-consuming child observation requires Linux 4.7 or newer. `childObservationSupported()`
 checks the required wait capability; unsupported kernels report `unsupported-platform`
-instead of a generic wait error. There is deliberately no "reap any child": libuv owns the exit status of the children Node spawned.
+instead of a generic wait error. Dedicated supervisors can collect exclusively owned
+exits on Linux 4.4 with `collectOwnedChildExit`. Join libuv-owned children before
+using the all-owned selection.
 Real-time signal exits report `signalNumber` even when Node has no name for the signal.
 [Child reaping](docs/reaper.md).
 

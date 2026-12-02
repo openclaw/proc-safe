@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { becomeChildSubreaper, inspectChildWaitState, isChildSubreaper, isSupported, reapChild } from "../dist/reaper.js";
+import { becomeChildSubreaper, collectOwnedChildExit, inspectChildWaitState, isChildSubreaper, isSupported, reapChild } from "../dist/reaper.js";
 import { readProcessIdentity } from "../dist/identity.js";
 
 assert.equal(process.versions.bun, undefined, "this is the Node/libuv reaper proof");
 const pause = new Int32Array(new SharedArrayBuffer(4));
+const contexts = ["owner", "worker", "owner-collect", "worker-collect"];
 const notChild = { code: "operation-failed", details: { reason: "not-a-child" } };
 
 function waitExited(pid) {
@@ -103,12 +104,45 @@ async function proveChild(pid, fifo, expected, directory) {
   }
 }
 
-async function proveAll({ fixture, wallPid, wallFifo }) {
+function proveCollection(pid, fifo) {
+  const fd = openSync(fifo, "w");
+  let reaped = false;
+  try {
+    assert.deepEqual(collectOwnedChildExit(pid), { kind: "running" });
+    assert.deepEqual(collectOwnedChildExit("all-owned"), { kind: "running" });
+    assert.deepEqual(collectOwnedChildExit(process.pid), { kind: "none" });
+    writeSync(fd, "e");
+    const deadline = performance.now() + 5000;
+    while (performance.now() < deadline) {
+      const result = collectOwnedChildExit("all-owned");
+      if (result.kind === "reaped") {
+        assert.equal(result.pid, pid);
+        reaped = true;
+        break;
+      }
+      assert.equal(result.kind, "running");
+      Atomics.wait(pause, 0, 0, 1);
+    }
+    assert.ok(reaped, "the owner must collect its non-SIGCHLD child's exit");
+    assert.deepEqual(collectOwnedChildExit("all-owned"), { kind: "none" });
+    return { scenarios: 1 };
+  } finally {
+    closeSync(fd);
+    if (!reaped && readProcessIdentity(pid)?.parentPid === process.pid) {
+      process.kill(pid, "SIGKILL");
+      waitExited(pid);
+      reapChild(pid);
+    }
+  }
+}
+
+async function proveAll({ fixture, wallPid, wallFifo, collection }) {
   assert.equal(isSupported(), true);
   assert.equal(isChildSubreaper(), false);
   becomeChildSubreaper();
   becomeChildSubreaper();
   assert.equal(isChildSubreaper(), true);
+  if (collection) return proveCollection(wallPid, wallFifo);
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-reaper-owner-"));
   try {
     await proveChild(wallPid, wallFifo, { exitCode: 42, signal: null, signalNumber: null }, directory);
@@ -142,9 +176,9 @@ async function proveAll({ fixture, wallPid, wallFifo }) {
 
 if (!isMainThread) {
   parentPort.postMessage(await proveAll(workerData));
-} else if (["owner", "worker"].includes(process.argv[2])) {
-  const input = { fixture: process.argv[3], wallPid: Number(process.argv[4]), wallFifo: process.argv[5] };
-  if (process.argv[2] === "owner") console.log(JSON.stringify(await proveAll(input)));
+} else if (contexts.includes(process.argv[2])) {
+  const input = { fixture: process.argv[3], wallPid: Number(process.argv[4]), wallFifo: process.argv[5], collection: process.argv[2].endsWith("-collect") };
+  if (process.argv[2].startsWith("owner")) console.log(JSON.stringify(await proveAll(input)));
   else {
     assert.equal(isChildSubreaper(), false);
     const worker = new Worker(new URL(import.meta.url), { workerData: input });
@@ -152,7 +186,8 @@ if (!isMainThread) {
     const [result] = await once(worker, "message");
     assert.deepEqual(await finished, [0]);
     assert.equal(isChildSubreaper(), true, "Worker subreaper setting is process-wide");
-    assertNoChildren();
+    if (input.collection) assert.deepEqual(collectOwnedChildExit("all-owned"), { kind: "none" });
+    else assertNoChildren();
     console.log(JSON.stringify(result));
   }
 } else {
@@ -161,12 +196,12 @@ if (!isMainThread) {
   try {
     const fixture = join(directory, "fixture");
     execFileSync("cc", [fileURLToPath(new URL("../test/fixtures/linux-reaper.c", import.meta.url)), "-o", fixture]);
-    for (const context of ["owner", "worker"]) {
+    for (const context of contexts) {
       const result = execFileSync(fixture, ["--launch", join(directory, `${context}.fifo`),
         process.execPath, fileURLToPath(new URL(import.meta.url)), context, fixture],
       { encoding: "utf8", timeout: 10000 });
-      assert.deepEqual(JSON.parse(result), { scenarios: 5 });
+      assert.deepEqual(JSON.parse(result), { scenarios: context.endsWith("-collect") ? 1 : 5 });
     }
-    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 10 }));
+    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 12 }));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
