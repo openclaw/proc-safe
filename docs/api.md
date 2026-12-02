@@ -78,6 +78,10 @@ type ChildWaitState =
   | { readonly kind: "none" }
   | { readonly kind: "running" }
   | { readonly kind: "exited"; readonly pid: number };
+type CollectedChildExit =
+  | { readonly kind: "none" }
+  | { readonly kind: "running" }
+  | { readonly kind: "reaped"; readonly pid: number };
 type ChildExit = {
   readonly pid: number;
   readonly exitCode: number | null;
@@ -88,6 +92,7 @@ function becomeChildSubreaper(): void;
 function isChildSubreaper(): boolean;
 function inspectChildWaitState(pid?: number): ChildWaitState;
 function reapChild(pid: number): ChildExit | null;
+function collectOwnedChildExit(target: number | "all-owned"): CollectedChildExit;
 function childObservationSupported(): boolean;
 function isSupported(): boolean;
 ```
