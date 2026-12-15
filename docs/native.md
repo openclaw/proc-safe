@@ -73,8 +73,7 @@ FreeBSD reads `kern.proc.pid` using libc's kinfo_proc layout, requiring 1088 byt
 layout version zero, and the requested PID. Exact boot timevals bracket the query;
 a changed bracket fails closed. `startTimeMicros` is the kernel epoch start time;
 `startTimeSinceBootMicros` subtracts that same bracketed boot timeval. `ki_stat`
-identifies zombies. Visibility denial can also return ESRCH. A cached policy snapshot determines whether
-that means absence or `access-denied` with a `visibility-policy` reason. Policy
+identifies zombies. Visibility denial can also return ESRCH. Current policy observations bracket a signal-zero probe before a missing record can yield absence. A restricted view yields `access-denied` with a `visibility-policy` reason. Policy
 read failures are restricted. See [identity and visibility](identity.md).
 
 FreeBSD CI uses 14.4. Its major-line pkg installation must pass runtime admission

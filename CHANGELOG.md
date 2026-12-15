@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check current FreeBSD process visibility when confirming absence, including after a running process changes its visibility policy.
+
 - Capture the supplied Windows job name and breakaway process arguments once, so accessors cannot change them between validation and launch.
 
 - Return `null` for Linux identity, ancestry and command queries when the number identifies a non-leader thread. Report `incomplete` if its thread-group ID disappears during observation.

@@ -4,7 +4,6 @@ use napi::Result;
 use std::{
     ffi::CStr,
     mem::{size_of, zeroed},
-    sync::OnceLock,
 };
 
 fn timeval_micros(value: &libc::timeval) -> Result<u64> {
@@ -67,29 +66,37 @@ fn read_policy_value(name: &CStr) -> Option<i32> {
 }
 
 fn visibility_permissive() -> bool {
-    static POLICY: OnceLock<bool> = OnceLock::new();
-    *POLICY.get_or_init(|| {
-        [
-            c"security.bsd.see_other_uids",
-            c"security.bsd.see_other_gids",
-            c"security.bsd.see_jail_proc",
-        ]
-        .iter()
-        .all(|name| read_policy_value(name) == Some(1))
-            && read_policy_value(c"security.jail.jailed") == Some(0)
-    })
+    [
+        c"security.bsd.see_other_uids",
+        c"security.bsd.see_other_gids",
+        c"security.bsd.see_jail_proc",
+    ]
+    .iter()
+    .all(|name| read_policy_value(name) == Some(1))
+        && read_policy_value(c"security.jail.jailed") == Some(0)
 }
 
-fn missing() -> Result<Option<ProcessIdentity>> {
-    if visibility_permissive() {
-        Ok(None)
-    } else {
-        Err(super::visibility::denied())
+fn missing(pid: u32) -> Result<Option<ProcessIdentity>> {
+    if !visibility_permissive() {
+        return Err(super::visibility::denied());
     }
+    if unsafe { libc::kill(pid as i32, 0) } == 0 {
+        return Err(failure(
+            "incomplete",
+            "existing process has no FreeBSD kernel identity",
+        ));
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::ESRCH) {
+        return Err(io(error));
+    }
+    if !visibility_permissive() {
+        return Err(super::visibility::denied());
+    }
+    Ok(None)
 }
 
 pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
-    visibility_permissive();
     let size = size_of::<libc::kinfo_proc>();
     if size != 1088 || size_of::<libc::timeval>() != 16 || !cfg!(target_endian = "little") {
         return Err(failure(
@@ -119,16 +126,13 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     };
     if result != 0 {
         let error = std::io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
-            return missing();
-        }
-        if error.raw_os_error() == Some(libc::ENOENT) {
-            return missing();
+        if matches!(error.raw_os_error(), Some(libc::ESRCH | libc::ENOENT)) {
+            return missing(pid);
         }
         return Err(io(error));
     }
     if length == 0 {
-        return missing();
+        return missing(pid);
     }
     let after = read_boot_time()?;
     if before.tv_sec != after.tv_sec || before.tv_usec != after.tv_usec {

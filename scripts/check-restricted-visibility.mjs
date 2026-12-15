@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, cpSync, mkdirSync, chmodSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,10 +63,34 @@ try {
     } else {
       const name = "security.bsd.see_other_uids";
       const original = execFileSync("sysctl", ["-n", name], { encoding: "utf8" }).trim();
+      const args = [process.execPath, probe, String(process.pid)];
+      const initiallyPermissive = original === "1" && [
+        ["security.bsd.see_other_gids", "1"], ["security.bsd.see_jail_proc", "1"], ["security.jail.jailed", "0"],
+      ].every(([key, expected]) => execFileSync("sysctl", ["-n", key], { encoding: "utf8" }).trim() === expected);
+      let child;
+      let exit;
       try {
+        if (initiallyPermissive) {
+          child = spawn(wrapper, [...args, "--visible-first"], { cwd: workspace, env, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+          exit = once(child, "exit");
+          const [ready] = await Promise.race([once(child, "message"), exit]);
+          if (ready !== "visible") throw new Error("initial FreeBSD process observation failed");
+        }
         execFileSync("sysctl", [`${name}=0`]);
-        execFileSync(wrapper, [process.execPath, probe, String(process.pid)], { cwd: workspace, env, stdio: "inherit" });
-      } finally { execFileSync("sysctl", [`${name}=${original}`]); }
+        if (child) {
+          child.send("restricted");
+          const [code] = await exit;
+          if (code !== 0) throw new Error("FreeBSD visibility transition failed");
+        } else {
+          execFileSync(wrapper, args, { cwd: workspace, env, stdio: "inherit" });
+        }
+      } finally {
+        execFileSync("sysctl", [`${name}=${original}`]);
+        if (child && child.exitCode === null && child.signalCode === null) {
+          child.kill();
+          await exit;
+        }
+      }
     }
   } else { throw new Error("restricted visibility proof is POSIX Linux/FreeBSD only"); }
 } finally { rmSync(directory, { recursive: true, force: true }); }

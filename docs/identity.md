@@ -37,12 +37,12 @@ instead of assuming an array reached the root or catching parent read errors.
 
 ## Visibility and identity
 
-`null` proves absence only in a permissive process view. FreeBSD caches the three
-`security.bsd.see_*` settings and `security.jail.jailed` at first use. Linux checks
+`null` proves absence only in a permissive process view. After a missing FreeBSD record, the reader checks the three
+`security.bsd.see_*` settings and `security.jail.jailed` before and after a signal-zero absence probe. Linux checks
 the `hidepid` options of the `/proc` mount actually used. If that view can hide a
 process, a missing-record result throws `ProcSafeError` with `code: "access-denied"`
 and `details: { reason: "visibility-policy" }`. Failure to read the policy is
-restricted too. Restart a FreeBSD process after changing its visibility policy.
+restricted too. The FreeBSD checks sample the current policy. As with the PID lookup, separately sampled settings cannot detect a temporary change reversed between observations.
 Linux identity and command reads require a procfs mount in the caller's PID namespace. An inherited view from an ancestor namespace throws `incomplete`, even when the numeric PID exists in both. A successful observation can still describe an exited kernel object;
 compare `startTimeSinceBootMicros` when present, otherwise `startTimeMicros`.
 
