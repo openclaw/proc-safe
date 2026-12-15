@@ -78,6 +78,19 @@ mod windows {
         output
     }
 
+    fn quoted_argv0(value: &OsStr) -> Vec<u16> {
+        let quote = b'"' as u16;
+        // The CRT copies backslashes literally in the program-name field.
+        // Preserve the existing encoding for aliases containing a literal quote.
+        if value.encode_wide().any(|unit| unit == quote) {
+            return quoted(value);
+        }
+        std::iter::once(quote)
+            .chain(value.encode_wide())
+            .chain(Some(quote))
+            .collect()
+    }
+
     fn startup_handles(startup: &STARTUPINFOW) -> Vec<HANDLE> {
         let mut handles = Vec::new();
         // Without this flag the fields can hold a hotkey or a monitor.
@@ -118,13 +131,18 @@ mod windows {
         let executable = args
             .next()
             .ok_or_else(|| io::Error::other("missing executable"))?;
-        let arguments = std::iter::once(argv0).chain(args).map(|arg| {
+        let first = if mode == "verbatim" {
+            argv0.encode_wide().collect()
+        } else {
+            quoted_argv0(&argv0)
+        };
+        let arguments = std::iter::once(first).chain(args.map(|arg| {
             if mode == "verbatim" {
                 arg.encode_wide().collect()
             } else {
                 quoted(&arg)
             }
-        });
+        }));
         let mut command = super::join_arguments(arguments);
         let executable = wide(&executable);
         let mut inherited_startup: STARTUPINFOW = unsafe { zeroed() };
