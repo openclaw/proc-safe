@@ -11,6 +11,14 @@ vi.mock("../src/native.js", async importOriginal => ({
     createWindowsJob: (...args: unknown[]) => { createWindowsJob(...args); return { spawn: spawnJobChild }; }, openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
   }),
 }));
+vi.mock("node:child_process", async importOriginal => ({
+  ...await importOriginal<typeof import("node:child_process")>(), spawn: vi.fn(),
+}));
+vi.mock("node:module", async importOriginal => ({
+  ...await importOriginal<typeof import("node:module")>(),
+  createRequire: () => ({ resolve: () => "package/index.js" }),
+}));
+import { spawn } from "node:child_process";
 import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -35,6 +43,17 @@ test("breakaway refuses shell execution and unsupported platforms", () => {
   expect(() => spawnWindowsProcess("C:\\node.exe", [], { breakawayFromJob: true, shell: true })).toThrow(expect.objectContaining({ code: "invalid-argument", message: expect.stringContaining("shell") }));
   Object.defineProperty(process, "platform", { value: "linux", configurable: true });
   expect(() => spawnWindowsProcess("node", [], { breakawayFromJob: true })).toThrow(expect.objectContaining({ code: "unsupported-platform" }));
+});
+
+test("breakaway launches the arguments seen during validation", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  let reads = 0;
+  const args = ["initial"];
+  Object.defineProperty(args, 0, { get() { return ++reads === 1 ? "expected" : "other"; } });
+  const command = "C:\\node.exe";
+  spawnWindowsProcess(command, args, { breakawayFromJob: true });
+  expect(spawn).toHaveBeenLastCalledWith(expect.any(String), ["quoted", command, command, "expected"], expect.any(Object));
+  expect(reads).toBe(1);
 });
 
 test("pins forward each validated identity expectation exactly once", () => {

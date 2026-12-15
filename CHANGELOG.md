@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Use the supplied Windows job name from its first observation when creating a job.
+- Capture the supplied Windows job name and breakaway process arguments once, so accessors cannot change them between validation and launch.
 
 - Return `null` for Linux identity, ancestry and command queries when the number identifies a non-leader thread. Report `incomplete` if its thread-group ID disappears during observation.
 
