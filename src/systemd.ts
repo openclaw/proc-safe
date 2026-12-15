@@ -125,7 +125,10 @@ export class SystemdBus implements AsyncDisposable {
     const { timeoutMs, budget } = validateOptions(options);
     const address = validateTarget(target);
     if (!Array.isArray(args)) invalid("args must be an array");
-    const encoded = Array.from(args, arg => {
+    const encoded = [];
+    const count = args.length;
+    for (let index = 0; index < count; index++) {
+      const arg = args[index];
       if (!arg) invalid("invalid systemd argument");
       const { type, value } = arg;
       switch (type) {
@@ -141,8 +144,8 @@ export class SystemdBus implements AsyncDisposable {
         case "b": if (typeof value !== "boolean") invalid("b argument must be boolean"); break;
         default: invalid("unsupported argument type");
       }
-      return { type, value: String(value) };
-    });
+      encoded.push({ type, value: String(value) });
+    }
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
     try { return await this.#native.call(...address, encoded, timeoutMs, budget); }
     catch (error) { throw fromNativeError(error); }

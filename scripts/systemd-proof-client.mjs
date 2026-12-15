@@ -32,6 +32,8 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     let argumentReads = 0;
     same(await bus.call(at("Echo"), [{ type: "s", get value() { return ++argumentReads === 1 ? "first" : "changed"; } }], options), ["first"]);
     same(argumentReads, 1);
+    const growing = [{ type: "s", get value() { growing.push({ type: "s", value: "extra" }); return "one"; } }];
+    same(await bus.call(at("Echo"), growing, options), ["one"]);
     await fails(() => bus.call(at("Echo"), new Array(1), options), "invalid-argument");
     same(await bus.call(at("Big"), [], options), [18446744073709551615n]);
     same(await bus.call(at("Nothing"), [], options), []);
