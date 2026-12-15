@@ -43,8 +43,10 @@ symbols, dictionary type, and matching coalition ID are checked before consuming
 
 Windows retains a process handle through GetProcessTimes and the parent observation. FILETIME
 is divided as a 64-bit integer before conversion to a JavaScript number. Handles close even
-when an observation fails. GetExitCodeProcess reports retained exited objects; an exit timestamp disambiguates
-the reserved STILL_ACTIVE value from an application that actually exits with code 259. Access denial is never reported as a missing process.
+when an observation fails. Lifetime-owner pins check the signal state of the retained process
+handle. For handles without SYNCHRONIZE, the query reads the exit time when GetExitCodeProcess
+returns 259. This assumes a zero exit time for a running process. Win32 documents that field as
+undefined until termination. Access denial throws a typed error.
 
 Windows x64 and ARM64 release bindings use dynamic OS-provided UCRT and static
 compiler-specific VCRUNTIME. This avoids an external VC redistributable prerequisite

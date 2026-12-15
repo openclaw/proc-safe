@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read the exit state of Windows lifetime-owner pins from the retained handle's signal state, including when a process exits with code 259.
+
 - Keep Linux filesystem grants and target arguments within their submitted array lengths when element getters append entries.
 
 - Use the declared libsystemd ABI when releasing D-Bus errors after method calls and property reads.

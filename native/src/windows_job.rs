@@ -1,6 +1,9 @@
 use crate::{
     error::failure,
-    identity::{ProcessIdentity, windows::read_handle},
+    identity::{
+        ProcessIdentity,
+        windows::{read_handle, read_handle_with},
+    },
 };
 use napi::{Result, bindgen_prelude::Buffer};
 use napi_derive::napi;
@@ -145,12 +148,19 @@ impl Drop for Handle {
     }
 }
 
-fn live(handle: HANDLE) -> Result<()> {
+fn process_exited(handle: HANDLE) -> Result<bool> {
     match unsafe { WaitForSingleObject(handle, 0) } {
-        WAIT_TIMEOUT => Ok(()),
-        WAIT_OBJECT_0 => Err(failure("operation-failed", "pinned process has exited")),
+        WAIT_TIMEOUT => Ok(false),
+        WAIT_OBJECT_0 => Ok(true),
         _ => Err(win_error("WaitForSingleObject")),
     }
+}
+
+fn live(handle: HANDLE) -> Result<()> {
+    if process_exited(handle)? {
+        return Err(failure("operation-failed", "pinned process has exited"));
+    }
+    Ok(())
 }
 
 #[napi]
@@ -182,6 +192,12 @@ impl PinAccess {
             Self::Observe => "observe",
             Self::LifetimeOwner => "lifetime-owner",
             Self::JobMember => "job-member",
+        }
+    }
+    fn identity(self, pid: u32, handle: HANDLE) -> Result<ProcessIdentity> {
+        match self {
+            Self::LifetimeOwner => read_handle_with(pid, handle, process_exited),
+            Self::Observe | Self::JobMember => read_handle(pid, handle),
         }
     }
     fn mask(self) -> u32 {
@@ -384,7 +400,7 @@ pub fn open_pinned_process(
         return Ok(None);
     }
     let handle = Handle::new(raw, "OpenProcess")?;
-    let identity = read_handle(pid, handle.get()?)?;
+    let identity = access.identity(pid, handle.get()?)?;
     let mut image = vec![0u16; 32768];
     let mut length = image.len() as u32;
     if unsafe { QueryFullProcessImageNameW(handle.get()?, 0, image.as_mut_ptr(), &mut length) } == 0
@@ -421,7 +437,7 @@ impl NativePinnedProcess {
     }
     #[napi(getter)]
     pub fn identity(&self) -> Result<ProcessIdentity> {
-        read_handle(self.pid, self.handle.get()?)
+        self.access.identity(self.pid, self.handle.get()?)
     }
     #[napi(getter)]
     pub fn image_path(&self) -> Result<String> {
