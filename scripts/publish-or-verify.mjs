@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runNpm } from "./npm-cli.mjs";
@@ -12,7 +13,7 @@ import {
 
 export { REGISTRY_RETRY_DELAYS_MS };
 
-export function loadReleaseArtifact(packageName, artifactsDirectory) {
+function prepareArchive(packageName, artifactsDirectory) {
   const artifactsDir = resolve(artifactsDirectory);
   const manifest = JSON.parse(readFileSync(join(artifactsDir, "manifest.json"), "utf8"));
   if (!Array.isArray(manifest)) throw new Error("release manifest must be an array");
@@ -40,12 +41,30 @@ export function loadReleaseArtifact(packageName, artifactsDirectory) {
     throw new Error(`${packageName}@${artifact.version} artifact size does not match release manifest`);
   }
 
-  const description = runNpm(
-    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", artifactPath],
-    { encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" },
-  );
-  normalizePackResult(JSON.parse(description), packageName, artifact.version);
-  return { ...artifact, path: artifactPath, integrity };
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-publish-"));
+  const staged = join(directory, artifact.filename);
+  function cleanup(log = console.warn) {
+    try { rmSync(directory, { recursive: true, force: true }); }
+    catch (error) { log(`could not remove staged release archive: ${error.message}`); }
+  }
+  try {
+    writeFileSync(staged, bytes, { flag: "wx", mode: 0o600 });
+    const description = runNpm(
+      ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", staged],
+      { encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" },
+    );
+    normalizePackResult(JSON.parse(description), packageName, artifact.version);
+    return { artifact: { ...artifact, path: artifactPath, integrity }, staged, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+export function loadReleaseArtifact(packageName, artifactsDirectory) {
+  const { artifact, cleanup } = prepareArchive(packageName, artifactsDirectory);
+  cleanup();
+  return artifact;
 }
 
 export async function publishOrVerify({
@@ -60,7 +79,7 @@ export async function publishOrVerify({
   log = console.log,
 }) {
   if (!packageName) throw new Error("--package is required");
-  const artifact = loadReleaseArtifact(packageName, artifactsDir);
+  const { artifact, staged, cleanup } = prepareArchive(packageName, artifactsDir);
   const spec = `${artifact.name}@${artifact.version}`;
   let publishResult;
   try {
@@ -71,9 +90,8 @@ export async function publishOrVerify({
       verifyBundle,
       wait,
       onVersionMissing: async () => {
-        publishResult = spawnNpm(
-          "npm",
-          ["publish", artifact.path, "--access", "public", "--provenance"],
+        publishResult = spawnNpm("npm",
+          ["publish", staged, "--access", "public", "--provenance"],
           { stdio: "inherit" },
         );
         if (publishResult.error) {
@@ -95,6 +113,8 @@ export async function publishOrVerify({
     throw new Error(`${publishSummary}; registry did not verify ${spec}: ${error.message}`, {
       cause: error,
     });
+  } finally {
+    cleanup(log);
   }
 }
 

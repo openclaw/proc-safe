@@ -1,5 +1,6 @@
 import * as npmCli from "../scripts/npm-cli.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,6 +11,11 @@ import {
   parseArguments,
   publishOrVerify,
 } from "../scripts/publish-or-verify.mjs";
+
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, rmSync: vi.fn(fs.rmSync) };
+});
 
 const temporaryDirectories: string[] = [];
 
@@ -99,9 +105,18 @@ describe("publish-or-verify", () => {
 
   it("publishes the exact validated tarball after a missing-version result", async () => {
     const artifact = await releaseArtifact();
-    const spawnNpm = vi.fn(() => ({ status: 0 }));
+    const original = resolve(artifact.directory, artifact.filename);
+    const expected = await readFile(original);
+    let staged = "";
+    const spawnNpm = vi.fn((_name: string, args: string[]) => {
+      staged = args[1]!;
+      expect(staged).not.toBe(original);
+      expect(readFileSync(staged)).toEqual(expected);
+      return { status: 0 };
+    });
     const proof = { byteEvidence: "packument-integrity" };
     const verifyPackage = vi.fn(async (_entry, options) => {
+      await rm(original);
       await options.onVersionMissing();
       return proof;
     });
@@ -119,12 +134,31 @@ describe("publish-or-verify", () => {
 
     expect(spawnNpm).toHaveBeenCalledWith(
       "npm",
-      ["publish", resolve(artifact.directory, artifact.filename), "--access", "public", "--provenance"],
+      ["publish", staged, "--access", "public", "--provenance"],
       { stdio: "inherit" },
     );
+    expect(existsSync(staged)).toBe(false);
     expect(log).toHaveBeenCalledWith(
       "verified @openclaw/proc-safe@9.9.9 byte identity, registry signature, and provenance (packument-integrity)",
     );
+  });
+
+  it("reports cleanup failure separately after a successful publication and verification", async () => {
+    const artifact = await releaseArtifact();
+    const log = vi.fn();
+    const spawnNpm = vi.fn(() => ({ status: 0 }));
+    const verifyPackage = vi.fn(async (_entry, options) => {
+      await options.onVersionMissing();
+      vi.mocked(rmSync).mockImplementationOnce(path => {
+        temporaryDirectories.push(String(path));
+        throw new Error("cleanup denied");
+      });
+      return { byteEvidence: "canonical-tarball" };
+    });
+    await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
+      verifyPackage, spawnNpm, log })).resolves.toMatchObject({ byteEvidence: "canonical-tarball" });
+    expect(spawnNpm).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("cleanup denied"));
   });
 
   it("does not republish an existing verified version", async () => {
