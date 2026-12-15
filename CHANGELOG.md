@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep failed native bindings out of the cache when inspecting a capability throws.
+
 - Ignore call-only reply budget options when opening a systemd connection.
 
 - Report an incomplete Darwin command observation if a requested environment name appears beyond an ambiguous empty entry. Index requested names once when scanning the argument image.

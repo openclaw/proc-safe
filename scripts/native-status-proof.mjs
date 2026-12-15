@@ -12,6 +12,10 @@ async function observe(url, probe) {
   const before = await getProcSafeNativeStatus();
   const after = await getProcSafeNativeStatus({ probe });
   assert.deepEqual(await getProcSafeNativeStatus(), after);
+  if (after.reason === "load-failed") {
+    const { readProcessIdentity } = await import(new URL("./identity.js", url));
+    assert.throws(() => readProcessIdentity(process.pid), { code: "helper-unavailable" });
+  }
   return { before, after };
 }
 
@@ -72,6 +76,7 @@ if (!isMainThread) {
       ['throw Object.assign(new Error("PRIVATE_SENTINEL/path"), { code: "ERR_DLOPEN_FAILED" })', "load-failed", "ERR_DLOPEN_FAILED"],
       ['throw Object.assign(new Error("PRIVATE_SENTINEL/path"), { code: "PRIVATE_SENTINEL/code" })', "load-failed", "UNKNOWN"],
       ['throw { get code() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
+      ['module.exports = { get readProcessIdentity() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
       ['module.exports = {}', "capability-missing", undefined],
     ]) {
       writeFileSync(join(packagePath, "index.cjs"), source);
