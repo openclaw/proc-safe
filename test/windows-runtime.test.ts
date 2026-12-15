@@ -73,6 +73,44 @@ test("does not mistake an unrelated DLL name string for an imported dependency",
   expect(() => verifyWindowsRuntime(image("x64", ["kernel32.dll"]), "x64")).toThrow("OS-provided UCRT");
 });
 
+function addMappedSection(bytes: Buffer, rva: number, size: number) {
+  bytes.writeUInt16LE(2, 134);
+  const entry = 392 + 40;
+  bytes.writeUInt32LE(rva, entry + 12);
+  bytes.writeUInt32LE(size, entry + 16);
+  bytes.writeUInt32LE(3072, entry + 20);
+}
+
+test("rejects an import table that enters an overlapping section", () => {
+  const bytes = image("x64", ["ucrtbase.dll"]);
+  // The first mapping contains the terminator. The second contains another descriptor.
+  addMappedSection(bytes, 4096 + 20, 20);
+  bytes.writeUInt32LE(3100 + 3584, 3072 + 12);
+  bytes.write("vcruntime140.dll", 3100, "ascii");
+  expect(() => verifyWindowsRuntime(bytes, "x64")).toThrow("ambiguous RVA");
+});
+
+test("requires one mapping for the complete import name including its terminator", () => {
+  const name = "ucrtbase.dll";
+  const start = 2048 + 3584;
+  for (const delta of [1, name.length, name.length + 1]) {
+    const bytes = image("x64", [name]);
+    addMappedSection(bytes, start + delta, 1);
+    bytes[3072] = 65;
+    if (delta <= name.length) expect(() => verifyWindowsRuntime(bytes, "x64")).toThrow("ambiguous RVA");
+    else expect(verifyWindowsRuntime(bytes, "x64").imports).toEqual([name]);
+  }
+});
+
+test("resolves a header import name only when no section maps its bytes", () => {
+  const bytes = image("x64", ["ucrtbase.dll"]);
+  bytes.writeUInt32LE(480, 512 + 12);
+  bytes.write("ucrtbase.dll", 480, "ascii");
+  expect(verifyWindowsRuntime(bytes, "x64").imports).toEqual(["ucrtbase.dll"]);
+  addMappedSection(bytes, 480, 16);
+  expect(() => verifyWindowsRuntime(bytes, "x64")).toThrow("ambiguous RVA");
+});
+
 test("rejects truncated headers and unmapped or unterminated import data", () => {
   const bytes = image("x64", ["ucrtbase.dll"]);
   expect(() => verifyWindowsRuntime(bytes.subarray(0, 200), "x64")).toThrow("truncated PE");

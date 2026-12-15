@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject Windows package binaries whose import tables or DLL names have ambiguous address mappings.
+
 - Preserve the original cause as `operation-failed` when reading an ancestry option or page-residency sampling budget throws, before the native query.
 
 - Reject missing or aliased handles in Windows job output pipe records and release each acquired endpoint.
