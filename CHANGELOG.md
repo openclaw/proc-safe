@@ -4,7 +4,7 @@
 
 - Select the same Linux libc target for native builds, installed-package checks and runtime loading when the diagnostic report is inconclusive.
 
-- Use the package import context for native initialization after a status-only call in another async context.
+- Use the package import context for native initialization and capability inspection after a status-only call in another async context.
 
 - Keep failed native bindings out of the cache when inspecting a capability throws.
 

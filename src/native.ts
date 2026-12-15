@@ -74,9 +74,11 @@ export function getNativeBinding(): NativeBinding | undefined {
     try {
       const selected = target();
       if (selected) {
-        const candidate = inImportContext(() => require(`@openclaw/proc-safe-${selected}`)) as NativeBinding;
-        loadOutcome = { reason: typeof candidate?.readProcessIdentity === "function" ? "loaded" : "capability-missing" };
-        binding = candidate;
+        binding = inImportContext(() => {
+          const candidate = require(`@openclaw/proc-safe-${selected}`) as NativeBinding;
+          loadOutcome = { reason: typeof candidate?.readProcessIdentity === "function" ? "loaded" : "capability-missing" };
+          return candidate;
+        });
       } else loadOutcome = { reason: "unsupported-target" };
     } catch (error) {
       loadError = error;

@@ -74,13 +74,23 @@ if (!isMainThread) {
     const packagePath = join(directory, "node_modules", missing.after.packageName);
     mkdirSync(packagePath, { recursive: true });
     writeFileSync(join(packagePath, "package.json"), JSON.stringify({ main: "index.cjs" }));
+    const checkContext = `
+      const requests = globalThis[Symbol.for("proc-safe.status-proof")];
+      if (requests.getStore() !== undefined) throw new Error("request retained");
+      module.exports = {
+        get readProcessIdentity() {
+          if (requests.getStore() !== undefined) throw new Error("probe retained");
+          return () => null;
+        }
+      };
+    `;
     for (const [source, reason, code] of [
       ['require("PRIVATE_SENTINEL_missing_dependency")', "load-failed", "MODULE_NOT_FOUND"],
       ['throw Object.assign(new Error("PRIVATE_SENTINEL/path"), { code: "ERR_DLOPEN_FAILED" })', "load-failed", "ERR_DLOPEN_FAILED"],
       ['throw Object.assign(new Error("PRIVATE_SENTINEL/path"), { code: "PRIVATE_SENTINEL/code" })', "load-failed", "UNKNOWN"],
       ['throw { get code() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
       ['module.exports = { get readProcessIdentity() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
-      ['if (globalThis[Symbol.for("proc-safe.status-proof")].getStore() !== undefined) throw new Error("request retained"); module.exports = { readProcessIdentity() {} }', "loaded", undefined],
+      [checkContext, "loaded", undefined],
       ['module.exports = {}', "capability-missing", undefined],
     ]) {
       writeFileSync(join(packagePath, "index.cjs"), source);
