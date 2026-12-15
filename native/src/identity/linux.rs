@@ -12,39 +12,37 @@ fn visibility_permissive(directory: &File) -> bool {
     let Ok(fdinfo) = procfs::read_at(directory, &name) else {
         return false;
     };
-    let (Ok(mounts), Ok(fdinfo)) = (std::str::from_utf8(&mounts), std::str::from_utf8(&fdinfo))
+    let Some(id) = fdinfo
+        .split(|&c| c == b'\n')
+        .find_map(|line| line.strip_prefix(b"mnt_id:"))
     else {
         return false;
     };
-    let Some(mount_id) = fdinfo.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        (key == "mnt_id").then(|| value.trim())
-    }) else {
+    mount_permissive(&mounts, id.trim_ascii())
+}
+
+fn mount_permissive(mounts: &[u8], id: &[u8]) -> bool {
+    let Some(line) = mounts
+        .split(|&c| c == b'\n')
+        .find(|line| line.split(|&b| b == b' ').next() == Some(id))
+    else {
         return false;
     };
-    let Some(fields) = mounts.lines().find_map(|line| {
-        let fields: Vec<_> = line.split_whitespace().collect();
-        (fields.first() == Some(&mount_id)).then_some(fields)
-    }) else {
+    // Mount paths and sources can contain arbitrary non-UTF-8 bytes.
+    let fields: Vec<_> = line.split(|&b| b == b' ').collect();
+    let Some(separator) = fields.iter().position(|&field| field == b"-") else {
         return false;
     };
-    let Some(separator) = fields.iter().position(|field| *field == "-") else {
-        return false;
-    };
-    if fields.get(separator + 1) != Some(&"proc") {
+    if fields.get(separator + 1).copied() != Some(b"proc".as_slice()) {
         return false;
     }
-    let Some(super_options) = fields.get(separator + 3) else {
+    let (Some(mount), Some(super_options)) = (fields.get(5), fields.get(separator + 3)) else {
         return false;
     };
-    let Some(mount_options) = fields.get(5) else {
-        return false;
-    };
-    [mount_options, super_options].iter().all(|options| {
-        options
-            .split(',')
-            .all(|option| match option.strip_prefix("hidepid=") {
-                Some(value) => matches!(value, "0" | "off"),
+    [mount, super_options].iter().all(|opts| {
+        opts.split(|&b| b == b',')
+            .all(|option| match option.strip_prefix(b"hidepid=") {
+                Some(value) => value == b"0" || value == b"off",
                 None => true,
             })
     })
@@ -200,7 +198,16 @@ pub(crate) fn read_from(root: &File, pid: u32) -> Result<Option<ProcessIdentity>
 
 #[cfg(test)]
 mod tests {
-    use super::{boot_epoch_lower, clock_sample_bounds, group_exited};
+    use super::{boot_epoch_lower, clock_sample_bounds, group_exited, mount_permissive};
+
+    #[test]
+    fn finds_visibility_options_in_non_utf8_mount_tables() {
+        let table = b"12 1 0:1 / /other rw - tmpfs f\xff rw\n13 1 0:2 / /proc rw - proc p\xff rw,hidepid=off\n14 1 0:3 / /hidden rw - proc proc rw,hidepid=2";
+        assert!(mount_permissive(table, b"13"));
+        assert!(!mount_permissive(table, b"12"));
+        assert!(!mount_permissive(table, b"14"));
+        assert!(!mount_permissive(table, b"15"));
+    }
 
     #[test]
     fn classifies_group_exit_and_teardown_observations() {
