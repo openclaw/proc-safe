@@ -24,7 +24,7 @@ test.each(["-1", "0", "4294967296", "7x"])("releases a fixture reporting %s with
   expect(child.exitCode).toBe(0);
 });
 
-test.each(["", "7", "7\\r"])("rejects an unterminated PID report at EOF", async fragment => {
+test.each(["", "7", "7\r"])("rejects an unterminated PID report at EOF", async fragment => {
   const inspect = vi.fn();
   const child = fixture(`process.stdout.write(${JSON.stringify(fragment)})`);
   await expect(inspectFixture(child, inspect)).rejects.toThrow("did not report a complete process ID");
@@ -32,7 +32,7 @@ test.each(["", "7", "7\\r"])("rejects an unterminated PID report at EOF", async 
 });
 
 test("accepts a CRLF-terminated PID", async () => {
-  const child = fixture("process.stdout.write(process.pid + '\\\\r\\\\n'); process.stdin.resume()");
+  const child = fixture("process.stdout.write(process.pid + String.fromCharCode(13, 10)); process.stdin.resume()");
   await expect(inspectFixture(child, vi.fn())).resolves.toBe(child.pid);
 });
 
