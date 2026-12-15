@@ -1,5 +1,25 @@
 // A separate executable leaves Node's caller-owned pipes and IPC channel untouched.
 // It changes process placement only; it never interprets or relays their bytes.
+#[cfg(any(windows, test))]
+fn join_arguments(arguments: impl Iterator<Item = Vec<u16>>) -> Vec<u16> {
+    let mut command = Vec::new();
+    for (index, argument) in arguments.enumerate() {
+        if index != 0 {
+            command.push(b' ' as u16);
+        }
+        command.extend(argument);
+    }
+    command.push(0);
+    command
+}
+
+#[test]
+fn verbatim_separators_include_empty_arguments() {
+    let arguments = ["", "", "x", ""].map(|s| s.encode_utf16().collect());
+    let expected: Vec<_> = "  x \0".encode_utf16().collect();
+    assert_eq!(join_arguments(arguments.into_iter()), expected);
+}
+
 #[cfg(not(windows))]
 fn main() {}
 
@@ -72,18 +92,14 @@ mod windows {
         let executable = args
             .next()
             .ok_or_else(|| io::Error::other("missing executable"))?;
-        let mut command = Vec::new();
-        for arg in std::iter::once(argv0).chain(args) {
-            if !command.is_empty() {
-                command.push(b' ' as u16);
-            }
-            command.extend(if mode == "verbatim" {
+        let arguments = std::iter::once(argv0).chain(args).map(|arg| {
+            if mode == "verbatim" {
                 arg.encode_wide().collect()
             } else {
                 quoted(&arg)
-            });
-        }
-        command.push(0);
+            }
+        });
+        let mut command = super::join_arguments(arguments);
         let executable = wide(&executable);
         let mut inherited_startup: STARTUPINFOW = unsafe { zeroed() };
         unsafe {

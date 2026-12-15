@@ -63,11 +63,22 @@ async function closedStreamsBoundary() {
     payload?.close();
   }
 }
+async function verbatimArgv0(breakawayFromJob) {
+  const child = spawnWindowsProcess(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.argv0))"], {
+    argv0: "", windowsVerbatimArguments: true, breakawayFromJob, stdio: ["ignore", "pipe", "inherit"], timeout: 8000,
+  });
+  const chunks = [];
+  child.stdout.on("data", chunk => chunks.push(chunk));
+  assert.deepEqual(await once(child, "close"), [0, null]);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
 async function owner(allowBreakaway, lifetimeOwnerPid) {
   const lifetimeOwner = PinnedProcess.open(lifetimeOwnerPid, { access: "lifetime-owner" });
   try { bindCurrentProcessLifetimeTo(lifetimeOwner, { allowBreakaway: true }); } finally { lifetimeOwner.close(); }
   const inner = WindowsJob.create({ allowBreakaway });
   inner.assignCurrentProcess();
+  if (allowBreakaway) assert.equal(await verbatimArgv0(true), await verbatimArgv0(false));
   const ordinary = spawnWindowsProcess(process.execPath, ["-e", "setInterval(() => {},1000)"], { stdio: "ignore" });
   assert.ok(inner.processIds().includes(ordinary.pid), "ordinary child inherits the inner Job");
   const args = ["", "space value", 'quote"trail\\', "漢字"];

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve leading empty arguments in the Windows breakaway launcher's verbatim command line.
+
 - Reject invalid `argv0` and `windowsVerbatimArguments` options before launching a Windows breakaway process.
 
 - Preserve the Windows lifetime rollback error when checking whether the pinned owner exited. Report a failed owner check separately.
