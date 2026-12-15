@@ -25,6 +25,19 @@ import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-j
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 afterEach(() => Object.defineProperty(process, "platform", platform));
 
+test("job creation preserves the cause of a failing option before acquiring a job", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  createWindowsJob.mockClear();
+  for (const key of ["name", "killOnJobClose", "allowBreakaway"]) {
+    const cause = new Error("access-denied: caller exception");
+    const read = vi.fn(() => { throw cause; });
+    const options = Object.defineProperty({}, key, { get: read });
+    expect(() => WindowsJob.create(options)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+  expect(createWindowsJob).not.toHaveBeenCalled();
+});
+
 test("job creation uses the first observed job name", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   const name = vi.fn().mockReturnValueOnce("expected").mockReturnValue("other");

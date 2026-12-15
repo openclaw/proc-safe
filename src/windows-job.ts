@@ -79,11 +79,11 @@ export class WindowsJob implements Disposable {
   }
   static create(options?: { name?: string; killOnJobClose?: boolean; allowBreakaway?: boolean }): WindowsJob {
     const native = binding();
-    const name = options?.name;
+    const name = readOption(options, "name");
     if (name !== undefined) nativeText(name, "name");
-    const kill = options?.killOnJobClose ?? true;
+    const kill = readOption(options, "killOnJobClose") ?? true;
     if (typeof kill !== "boolean") throw new ProcSafeError("invalid-argument", "killOnJobClose must be boolean");
-    const allowBreakaway = options?.allowBreakaway ?? false;
+    const allowBreakaway = readOption(options, "allowBreakaway") ?? false;
     if (typeof allowBreakaway !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
     return new WindowsJob(call(() => native.createWindowsJob(name, kill, allowBreakaway)), key);
   }
