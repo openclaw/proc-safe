@@ -10,6 +10,12 @@ test.each(["GLIBC_2.33", "GLIBC_2.34", "GLIBC_2.28.1", "GLIBC_3.0"])("rejects ne
   expect(() => verifyGlibcFloor(`(GLIBC_2.17) open\n(${version}) pthread_create`, "2.28")).toThrow("exceeds");
 });
 
+test("compares each decimal glibc component exactly", () => {
+  const floor = "2.9007199254740992";
+  expect(verifyGlibcFloor("(GLIBC_2.9007199254740992.0) probe", floor)).toEqual(["GLIBC_2.9007199254740992.0"]);
+  expect(() => verifyGlibcFloor("(GLIBC_2.9007199254740993) probe", floor)).toThrow("exceeds");
+});
+
 test.each(["GLIBC_2.28.", "GLIBC_2.28-vendor", "GLIBC_2.28)extra", "GLIBC_"])("checks the complete objdump version field %s", version => {
   const table = "0000 DF *UND*\t0000 (GLIBC_2.17) open\n0000 DF *UND*\t0000 (" + version + ") probe";
   expect(() => verifyGlibcFloor(table, "2.28")).toThrow("unsupported glibc version");
