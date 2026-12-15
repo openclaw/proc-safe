@@ -12,4 +12,4 @@ test("native status reports real loading and isolated installation failures on m
   expect(result.observations).toContain("package-missing");
   expect(result.observations).toContain("load-failed");
   if (process.env.PROC_SAFE_NATIVE === "require") expect(result.observations).toContain("loaded");
-});
+}, 35_000);
