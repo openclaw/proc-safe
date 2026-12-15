@@ -55,6 +55,15 @@ async function prove() {
   };
   let child;
   try {
+    const replacementPath = join(root, "\ufffd");
+    mkdirSync(replacementPath);
+    assert.throws(() => prepareFilesystemRestrictedLaunch({ ...options, readWritePaths: [join(root, "\ud800")] }),
+      { code: "invalid-argument" });
+    const unicodeLaunch = prepareFilesystemRestrictedLaunch({ ...options, executable: "/bin/sh",
+      readWritePaths: [replacementPath], args: ["-c", 'printf %s "$1" > "$2"', "fixture", "\u{1f642}", join(replacementPath, "marker")] });
+    child = spawn(unicodeLaunch.command, unicodeLaunch.args, { stdio: "ignore" });
+    assert.deepEqual(await once(child, "close"), [0, null]);
+    assert.equal(readFileSync(join(replacementPath, "marker"), "utf8"), "\u{1f642}");
     const parentValue = process.env.PROC_SAFE_LAUNCH_TEST;
     const launch = prepareFilesystemRestrictedLaunch(options);
     const fd = openSync(inherited, "w");

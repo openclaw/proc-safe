@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject malformed Unicode in filesystem launch paths, arguments and environment entries before Node can substitute another path or value.
+
 - Reject unpaired UTF-16 surrogates in requested environment names so command inspection cannot return a different variable after string conversion.
 
 - Publish the validated systemd peer PID and UID together and close a newly acquired bus when credential inspection fails.

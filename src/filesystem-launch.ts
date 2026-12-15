@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
+import { isNulFreeUnicode } from "./native-text.js";
 import { ProcSafeError } from "./errors.js";
 import { getNativeDiagnostic, getNativeModeSetting } from "./native.js";
 
@@ -37,8 +38,8 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   }
   const args: string[] = [];
   const addPath = (flag: string, value: string) => {
-    if (typeof value !== "string" || !isAbsolute(value) || value.includes("\0")) {
-      throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute and contain no NUL");
+    if (!isNulFreeUnicode(value) || !isAbsolute(value)) {
+      throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute, well-formed Unicode without NUL");
     }
     args.push(flag, value);
   };
@@ -53,8 +54,8 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   const env = options.env ?? {};
   if (typeof env !== "object" || Array.isArray(env)) throw new ProcSafeError("invalid-argument", "filesystem launch env must be an object");
   for (const [key, value] of Object.entries(env)) {
-    if (!key || key.includes("=") || key.includes("\0") || typeof value !== "string" || value.includes("\0")) {
-      throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and no NUL");
+    if (!key || key.includes("=") || !isNulFreeUnicode(key) || !isNulFreeUnicode(value)) {
+      throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and well-formed Unicode without NUL");
     }
     args.push("--env", `${key}=${value}`);
   }
@@ -62,7 +63,7 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   const argv = options.args ?? [];
   if (!Array.isArray(argv)) throw new ProcSafeError("invalid-argument", "filesystem launch args must be an array");
   for (const value of argv) {
-    if (typeof value !== "string" || value.includes("\0")) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must contain no NUL");
+    if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must be well-formed Unicode without NUL");
     args.push(value);
   }
   const { packageName } = getNativeDiagnostic();

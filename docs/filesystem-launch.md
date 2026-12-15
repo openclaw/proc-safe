@@ -44,6 +44,9 @@ the helper's startup environment. Overrides appear in helper arguments; use only
 nonsecret values and keep credentials in the caller's explicit IPC or descriptor channel. New target
 threads and descendants inherit the restriction.
 
+Paths, argument strings, environment names and values must be well-formed Unicode without NUL.
+An unpaired UTF-16 surrogate would change the requested bytes when Node starts the helper.
+
 `prepareFilesystemRestrictedLaunch` validates arguments and resolves the
 installed helper. It does not probe the kernel or acquire the grants; those
 operations occur during child startup. `PROC_SAFE_NATIVE=off` rejects preparation.

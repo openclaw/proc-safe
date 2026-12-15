@@ -12,6 +12,13 @@ test.runIf(process.platform === "linux")("invalid paths and target environment f
   for (const invalid of [
     { executable: "relative" },
     { readWritePaths: ["relative"] },
+    { executable: "/app/\ud800" },
+    { cwd: "/work/\udfff" },
+    { readOnlyPaths: ["/read/\udc00"] },
+    { readWritePaths: ["/write/\ud800"] },
+    { args: ["prefix\udfff"] },
+    { env: { ["TAG_\ud800"]: "value" } },
+    { env: { TAG: "value\udfff" } },
     { args: ["nul\0argument"] },
     { env: { "": "value" } },
     { env: { "BAD=KEY": "value" } },

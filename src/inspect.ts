@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { isNulFreeUnicode } from "./native-text.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, validatePid } from "./native.js";
 import type { ProcessIdentity } from "./identity.js";
@@ -48,7 +49,7 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
   try {
     const requestedKeys = options?.environmentKeys ?? [];
     const keys = Array.isArray(requestedKeys) ? [...new Set<string>(requestedKeys)] : undefined;
-    if (!keys || keys.some(key => typeof key !== "string" || !key || /[=\0\p{Surrogate}]/u.test(key))) {
+    if (!keys || keys.some(key => !isNulFreeUnicode(key) || !key || key.includes("="))) {
       throw new ProcSafeError("invalid-argument", "environmentKeys must contain well-formed nonempty names without NUL or equals");
     }
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
