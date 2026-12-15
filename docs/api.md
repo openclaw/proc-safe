@@ -69,6 +69,7 @@ function isSupported(): boolean;
 
 A zero resource-coalition ID or a proven missing process returns `null`. Missing private
 XPC symbols only omit the optional name; failure of the kernel observation throws.
+If libproc reports a missing coalition record while the kernel still identifies the process, the query throws `incomplete`. This can occur for an unreaped zombie.
 No service-membership policy is applied. Private XPC availability is not guaranteed.
 
 `@openclaw/proc-safe/reaper` exports [Linux child ownership and reaping](reaper.md):

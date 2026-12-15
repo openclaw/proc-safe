@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `incomplete` when Darwin cannot observe a coalition for a PID that still exists, including an unreaped zombie.
+
 - Report `invalid-argument` for nonnumeric ancestry PIDs without invoking caller-provided conversion methods.
 
 - Reject unpaired surrogates in Windows job names, job spawn options and pinned process image expectations before native conversion can select a different object or value.

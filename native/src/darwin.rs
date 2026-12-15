@@ -1,4 +1,5 @@
 use crate::error::{failure, io};
+use crate::identity::macos::{KernelRecord, read_kernel_info};
 use napi::{Result, bindgen_prelude::BigInt};
 use napi_derive::napi;
 use std::{
@@ -24,7 +25,14 @@ pub fn read_process_coalition(pid: u32) -> Result<Option<DarwinCoalition>> {
     if actual <= 0 {
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(None);
+            return match read_kernel_info(pid)? {
+                KernelRecord::Missing => Ok(None),
+                KernelRecord::Denied(error) => Err(io(error)),
+                KernelRecord::Present(_) => Err(failure(
+                    "incomplete",
+                    "existing process has no observable coalition record",
+                )),
+            };
         }
         return Err(io(error));
     }
