@@ -1,5 +1,9 @@
 import * as archive from "../scripts/inspect-release-archive.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
+import { createRequire } from "node:module";
+import { gzipSync } from "node:zlib";
+import { resolveNpmCli } from "../scripts/npm-cli.mjs";
+import { sha512Integrity } from "../scripts/npm-registry-verification.mjs";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -73,12 +77,51 @@ describe("publish-or-verify", () => {
     expect(spawnNpm).not.toHaveBeenCalled();
   });
 
+  it("rejects duplicate and aliased root manifests in either archive order", async () => {
+    const artifact = await releaseArtifact();
+    const npm = createRequire(resolveNpmCli());
+    const tar = createRequire(npm.resolve("pacote"))("tar");
+    const content = Buffer.from(JSON.stringify({ name: artifact.name, version: artifact.version }));
+    const record = (path: string, pax?: string) => {
+      const header = new tar.Header({ path, type: "File", mode: 0o644, size: content.length });
+      header.encode();
+      return Buffer.concat([...(pax ? [new tar.Pax({ path: pax }).encode()] : []), header.block,
+        content, Buffer.alloc((512 - content.length % 512) % 512)]);
+    };
+    const canonical = record("package/package.json");
+    const verifyPackage = vi.fn();
+    const spawnNpm = vi.fn();
+    async function useEntries(entries: Buffer[]) {
+      const bytes = gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
+      await writeFile(join(artifact.directory, artifact.filename), bytes);
+      await writeFile(join(artifact.directory, "manifest.json"), JSON.stringify([
+        { ...artifact, size: bytes.length, integrity: sha512Integrity(bytes) },
+      ]));
+    }
+    for (const alias of [canonical, record("other/Package.JSON"), record("package/unrelated", "other/./package.json"),
+      record("prefix\\sub/package.json"), record("package/C:C:package.json"), record("package/package.j\u017fon")]) {
+      for (const entries of [[alias, canonical], [canonical, alias]]) {
+        await useEntries(entries);
+        await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
+          verifyPackage, spawnNpm })).rejects.toThrow("exactly one canonical package manifest");
+      }
+    }
+    expect(verifyPackage).not.toHaveBeenCalled();
+    expect(spawnNpm).not.toHaveBeenCalled();
+    await useEntries([canonical, record("package///sub/dir/package.json")]);
+    await expect(loadReleaseArtifact(artifact.name, artifact.directory)).resolves.toMatchObject({ name: artifact.name });
+  }, 30_000);
+
   it("stops a stalled offline archive check before registry access", async () => {
     const artifact = await releaseArtifact();
     const stalledCli = join(artifact.directory, "npm-cli.js");
     const fixture = join(artifact.directory, "node_modules/pacote");
     const marker = join(artifact.directory, "inspection-started");
     await mkdir(fixture, { recursive: true });
+    const npm = createRequire(resolveNpmCli());
+    const tar = createRequire(npm.resolve("pacote")).resolve("tar");
+    await mkdir(join(artifact.directory, "node_modules/tar"));
+    await writeFile(join(artifact.directory, "node_modules/tar/index.js"), `module.exports = require(${JSON.stringify(tar)});`);
     await writeFile(stalledCli, "");
     await writeFile(join(fixture, "index.js"),
       `exports.manifest = () => { require("node:fs").writeFileSync(${JSON.stringify(marker)}, "inspect");
