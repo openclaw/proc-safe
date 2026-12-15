@@ -7,8 +7,12 @@ const nativeCodes = new Set<ProcSafeErrorCode>([
 
 /** Internal native errors carry a closed code before the first colon. */
 export function fromNativeError(error: unknown): ProcSafeError {
-  if (error instanceof ProcSafeError) return error;
-  const message = error instanceof Error ? error.message : String(error);
+  let message = "native operation failed";
+  try {
+    if (error instanceof ProcSafeError) return error;
+    const text: unknown = error instanceof Error ? error.message : String(error);
+    if (typeof text === "string") message = text;
+  } catch { /* Inspecting or formatting an arbitrary thrown value can itself throw. */ }
   const delimiter = message.indexOf(":");
   const code = (delimiter < 0 ? "" : message.slice(0, delimiter)) as ProcSafeErrorCode;
   const dbusErrorName = /^[^:]+: dbus-error\[([A-Za-z0-9_.]+)\]$/.exec(message)?.[1];

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve unprintable native exceptions as the cause of an `operation-failed` error, including when inspecting the original error throws.
+
 - Require callable native methods before reporting Linux reaper or Windows job support. Process, job, service-manager and test-support operations report `helper-unavailable` for a missing or non-callable addon method. A throwing native method getter retains its cause. Cold identity calls reuse the method checked while loading the addon.
 
 - Validate the native status `probe` option before loading the addon. Reject non-boolean values and preserve the cause of a throwing getter.

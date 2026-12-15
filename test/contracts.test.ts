@@ -6,6 +6,21 @@ import { readProcessIdentity, readProcessAncestry } from "../src/identity.js";
 import { readProcessCoalition } from "../src/darwin.js";
 
 describe("public contracts", () => {
+  test("unreadable native error messages preserve the original thrown value", () => {
+    const read = () => { throw new Error("secondary failure"); };
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    for (const cause of [Object.create(null), new Proxy({}, { getPrototypeOf: read }), revoked.proxy,
+      { toString: read }, Object.defineProperty(new Error(), "message", { get: read }),
+      Object.assign(new Error(), { message: null }), Object.assign(new Error(), { message: 42 })]) {
+      const error = fromNativeError(cause);
+      expect(error).toBeInstanceOf(ProcSafeError);
+      expect(error.code).toBe("operation-failed");
+      expect(error.message).toBe("native operation failed");
+      expect(Object.is(error.cause, cause)).toBe(true);
+      expect(error.details).toBeUndefined();
+    }
+  });
   test("native error codes require a colon delimiter", () => {
     for (const message of ["timeout!", "incomplete ", "access-deniedx", "timeout"]) {
       const cause = new Error(message);
