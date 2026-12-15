@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check complete glibc symbol versions in Linux package verification so an unrecognized ABI requirement cannot pass as an older one.
+
 - Share the systemd close acknowledgement with reentrant callers, including async hooks, so every caller waits for the native connection owner to finish.
 
 - Preserve unprintable native exceptions as the cause of an `operation-failed` error, including when inspecting the original error throws.

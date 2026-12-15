@@ -5,7 +5,9 @@ import { pathToFileURL } from "node:url";
 export function verifyGlibcFloor(symbols, floor) {
   assert.match(floor, /^\d+\.\d+$/, "glibc floor must be major.minor");
   const maximum = floor.split(".").map(Number);
-  const versions = [...new Set(symbols.match(/\bGLIBC_[A-Za-z0-9_.]+\b/g) ?? [])];
+  const versions = [...new Set(symbols.split(/\s+/)
+    .filter(field => field.startsWith("GLIBC_") || field.startsWith("(GLIBC_"))
+    .map(field => field.startsWith("(") && field.endsWith(")") ? field.slice(1, -1) : field))];
   assert.ok(versions.length > 0, "no glibc symbol versions found");
   for (const version of versions) {
     assert.match(version, /^GLIBC_\d+\.\d+(?:\.\d+)?$/, `unsupported glibc version: ${version}`);
