@@ -197,9 +197,14 @@ if (!isMainThread) {
       assert.deepEqual(await once(worker, "exit"), [0]);
     } else proveTraceStop(pid, selection);
   } finally {
-    process.kill(pid, "SIGKILL");
-    waitExited(pid);
-    assert.equal(reapChild(pid).signal, "SIGKILL");
+    // Only signal a direct, unreaped child. The fixture owns its wait slot;
+    // PR_SET_PDEATHSIG also covers failure before ownership can be established.
+    const state = inspectChildWaitState(pid);
+    if (state.kind === "running" && readProcessIdentity(pid)?.parentPid === process.pid) {
+      process.kill(pid, "SIGKILL");
+      waitExited(pid);
+      assert.equal(reapChild(pid).signal, "SIGKILL");
+    } else if (state.kind === "exited") reapChild(pid);
   }
 } else if (contexts.includes(process.argv[2])) {
   const input = { fixture: process.argv[3], wallPid: Number(process.argv[4]), wallFifo: process.argv[5], collection: process.argv[2].endsWith("-collect") };
