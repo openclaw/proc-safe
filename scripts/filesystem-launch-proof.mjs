@@ -65,7 +65,17 @@ async function prove() {
     assert.deepEqual(await once(child, "close"), [0, null]);
     assert.equal(readFileSync(join(replacementPath, "marker"), "utf8"), "\u{1f642}");
     const parentValue = process.env.PROC_SAFE_LAUNCH_TEST;
-    const launch = prepareFilesystemRestrictedLaunch(options);
+    const readOnlyPaths = options.readOnlyPaths.slice();
+    const readWritePaths = options.readWritePaths.slice();
+    const args = options.args.slice();
+    Object.defineProperty(readOnlyPaths, 0, { get() {
+      readOnlyPaths.push(join(root, "missing-late-grant"));
+      readWritePaths.push(privateRoot);
+      args.push("late-argument");
+      return options.readOnlyPaths[0];
+    } });
+    const launch = prepareFilesystemRestrictedLaunch({ ...options, readOnlyPaths, readWritePaths, args });
+    assert.deepEqual(launch.args.slice(-options.args.length), options.args);
     const fd = openSync(inherited, "w");
     try {
       child = spawn(launch.command, launch.args, { stdio: ["pipe", "pipe", "pipe", "pipe", "ipc", fd] });

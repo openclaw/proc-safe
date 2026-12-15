@@ -31,6 +31,8 @@ test.runIf(process.platform === "linux")("invalid paths and target environment f
 test.runIf(process.platform === "linux")("filesystem launch rejects malformed JavaScript inputs with a typed error", () => {
   for (const value of [null, {}, { ...options, executable: 7 }, { ...options, readOnlyPaths: "/" },
     { ...options, readWritePaths: [null] }, { ...options, args: "ab" }, { ...options, args: new Array(1) },
+    { ...options, args: new Proxy([], { get: (_, key) => key === "length" ? Infinity : "value" }) },
+    { ...options, readOnlyPaths: new Proxy([], { get: (_, key) => key === "length" ? -1 : "/path" }) },
     { ...options, env: { A: 7 } }, { ...options, cwd: false }]) {
     expect(() => prepareFilesystemRestrictedLaunch(value as typeof options)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
   }

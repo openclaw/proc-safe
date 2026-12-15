@@ -37,18 +37,28 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
     throw new ProcSafeError("invalid-argument", "filesystem launch options are required");
   }
   const args: string[] = [];
-  const addPath = (flag: string, value: string) => {
+  const addPath = (flag: string, value: unknown) => {
     if (!isNulFreeUnicode(value) || !isAbsolute(value)) {
       throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute, well-formed Unicode without NUL");
     }
     args.push(flag, value);
   };
-  const addPaths = (flag: string, paths: readonly string[]) => {
-    if (!Array.isArray(paths)) throw new ProcSafeError("invalid-argument", "filesystem grants must be arrays of paths");
-    for (const path of paths) addPath(flag, path);
+  const countOf = (values: readonly string[], description: string): number => {
+    if (!Array.isArray(values)) throw new ProcSafeError("invalid-argument", description);
+    const count = values.length;
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+      throw new ProcSafeError("invalid-argument", "invalid filesystem launch array length");
+    }
+    return count;
   };
-  addPaths("--read-only", options.readOnlyPaths);
-  addPaths("--read-write", options.readWritePaths);
+  const readOnly = options.readOnlyPaths;
+  const readOnlyCount = countOf(readOnly, "filesystem grants must be arrays of paths");
+  const readWrite = options.readWritePaths;
+  const readWriteCount = countOf(readWrite, "filesystem grants must be arrays of paths");
+  const argv = options.args ?? [];
+  const count = countOf(argv, "filesystem launch args must be an array");
+  for (let i = 0; i < readOnlyCount; i++) addPath("--read-only", readOnly[i]);
+  for (let i = 0; i < readWriteCount; i++) addPath("--read-write", readWrite[i]);
   const cwd = options.cwd;
   if (cwd !== undefined) addPath("--cwd", cwd);
   const env = options.env ?? {};
@@ -60,9 +70,8 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
     args.push("--env", `${key}=${value}`);
   }
   addPath("--", options.executable);
-  const argv = options.args ?? [];
-  if (!Array.isArray(argv)) throw new ProcSafeError("invalid-argument", "filesystem launch args must be an array");
-  for (const value of argv) {
+  for (let i = 0; i < count; i++) {
+    const value = argv[i];
     if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must be well-formed Unicode without NUL");
     args.push(value);
   }

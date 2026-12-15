@@ -44,6 +44,7 @@ the helper's startup environment. Overrides appear in helper arguments; use only
 nonsecret values and keep credentials in the caller's explicit IPC or descriptor channel. New target
 threads and descendants inherit the restriction.
 
+The preparer captures the three array lengths before reading their elements, then reads each selected slot once by index. An element getter can change a later slot, but cannot add another grant or argument by extending an array.
 Paths, argument strings, environment names and values must be well-formed Unicode without NUL.
 An unpaired UTF-16 surrogate would change the requested bytes when Node starts the helper.
 

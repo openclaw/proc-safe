@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep Linux filesystem grants and target arguments within their submitted array lengths when element getters append entries.
+
 - Use the declared libsystemd ABI when releasing D-Bus errors after method calls and property reads.
 
 - Read the native mode once per status query so its reported source, probe decision and disabled status agree.
