@@ -14,6 +14,7 @@ import { assertSameIdentity, readAfterClose } from "./identity-proof-assertions.
 import { proveLinuxEpoch } from "./linux-epoch-proof.mjs";
 import { proveRetainedExit } from "./windows-exit-proof.mjs";
 import { proveAncestry } from "./ancestry-proof.mjs";
+import { assertBirthOrder } from "./ancestry-proof-assertions.mjs";
 
 execFileSync(process.execPath, [fileURLToPath(new URL("./ancestry-init-proof.mjs", import.meta.url))], { encoding: "utf8" });
 assert.equal(isSupported(), true, "this runtime lane requires working native identity");
@@ -51,7 +52,7 @@ try {
   assert.ok(identity.startTimeMicros <= latest + epochTolerance);
   const ancestry = readProcessAncestry(child.pid, { maxDepth: 2 });
   assert.deepEqual(ancestry.chain.map(p => p.pid), [child.pid, process.pid]);
-  assert.ok(ancestry.chain[1].startTimeMicros <= ancestry.chain[0].startTimeMicros);
+  assertBirthOrder(ancestry.chain[1], ancestry.chain[0]);
 } finally {
   // exit announces termination; close also releases Node's retained handles.
   const closed = once(child, "close");
@@ -71,7 +72,7 @@ if (process.platform === "linux") {
     const identity = readProcessIdentity(raw.pid);
     assert.equal(identity.pid, raw.pid);
     assert.equal(identity.parentPid, process.pid);
-    assert.ok(identity.startTimeMicros > self.startTimeMicros);
+    assertBirthOrder(self, identity);
   } finally {
     if (raw) {
       const closed = once(raw, "close");
