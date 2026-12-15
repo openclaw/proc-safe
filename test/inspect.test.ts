@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, test, expect, vi } from "vitest";
 import { readProcessCommand, listProcesses } from "../src/inspect.js";
 import * as native from "../src/native.js";
+import { ProcSafeError } from "../src/errors.js";
 import { verifyWindowsRuntime } from "../scripts/windows-runtime.mjs";
 
 const nativeDarwin = process.env.PROC_SAFE_NATIVE === "require" && process.platform === "darwin";
@@ -54,6 +55,34 @@ test.each([{ keys: [] as string[] }, { keys: ["SELECTED"] }])("inspection preser
   try {
     expect(() => readProcessCommand(process.pid, { environmentKeys: keys }))
       .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+    expect(binding).not.toHaveBeenCalled();
+  } finally { binding.mockRestore(); }
+});
+
+test("selection exceptions retain their cause without acquiring native error details", () => {
+  const binding = vi.spyOn(native, "getNativeBinding");
+  const callers = [
+    (selection: never[]) => readProcessCommand(process.pid, { environmentKeys: selection }),
+    (selection: never[]) => listProcesses({ timeoutMs: 1000, pids: selection }),
+  ];
+  try {
+    for (const call of callers) {
+      for (const cause of [undefined, Object.create(null), new Error("access-denied: visibility-policy"),
+        new ProcSafeError("invalid-argument", "caller-supplied")]) {
+        for (const site of ["length", "iterator", "next", "return"] as const) {
+          const selection = new Proxy<never[]>([], { get: (target, key) => {
+            if (key === "length") {
+              if (site === "length") throw cause;
+              return site === "return" ? 0 : 1;
+            }
+            if (key !== Symbol.iterator) return Reflect.get(target, key);
+            if (site === "iterator") throw cause;
+            return () => ({ next() { throw cause; }, return() { throw cause; } });
+          } });
+          expect(() => call(selection)).toThrow(expect.objectContaining({ code: "operation-failed", cause, details: undefined }));
+        }
+      }
+    }
     expect(binding).not.toHaveBeenCalled();
   } finally { binding.mockRestore(); }
 });

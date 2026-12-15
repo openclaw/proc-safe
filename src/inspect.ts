@@ -1,7 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { fromNativeError } from "./native-error.js";
-import { getNativeBinding, validatePid } from "./native.js";
+import { getNativeBinding, isValidPid, validatePid } from "./native.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { NativeBinding } from "./native-binding.js";
 
@@ -48,12 +48,17 @@ function readOption<T, K extends keyof T>(options: T | undefined, key: K): T[K] 
   catch (cause) { throw new ProcSafeError("operation-failed", `failed to read ${String(key)} option`, { cause }); }
 }
 
-function selectedValues<T>(values: readonly T[], label: string, validate: (value: T) => void): T[] {
+function selectedValues<T>(values: readonly T[], label: string, valid: (value: T) => boolean, invalidValue: string): T[] {
+  let validationError: ProcSafeError | undefined;
+  function reject(message: string): never {
+    validationError = new ProcSafeError("invalid-argument", message);
+    throw validationError;
+  }
   try {
-    if (!Array.isArray(values)) throw new ProcSafeError("invalid-argument", `${label} must be an array`);
+    if (!Array.isArray(values)) reject(`${label} must be an array`);
     const count = values.length;
     if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
-      throw new ProcSafeError("invalid-argument", `invalid ${label} length`);
+      reject(`invalid ${label} length`);
     }
     if (count === 0) {
       // Acquire and close the iterator without consuming an unselected value.
@@ -63,12 +68,15 @@ function selectedValues<T>(values: readonly T[], label: string, validate: (value
     const selected = new Set<T>();
     let consumed = 0;
     for (const value of values) {
-      validate(value);
+      if (!valid(value)) reject(invalidValue);
       selected.add(value);
       if (++consumed === count) break;
     }
     return [...selected];
-  } catch (error) { throw fromNativeError(error); }
+  } catch (cause) {
+    if (validationError && cause === validationError) throw validationError;
+    throw new ProcSafeError("operation-failed", `failed to read ${label} selection`, { cause });
+  }
 }
 
 /** Exact command observation; only explicitly named environment keys leave native code. */
@@ -76,11 +84,9 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
   validatePid(pid);
   try {
     const requestedKeys = readOption(options, "environmentKeys") ?? [];
-    const keys = selectedValues(requestedKeys, "environmentKeys", key => {
-      if (!isNulFreeUnicode(key) || !key || key.includes("=")) {
-        throw new ProcSafeError("invalid-argument", "environmentKeys must contain well-formed nonempty names without NUL or equals");
-      }
-    });
+    const keys = selectedValues(requestedKeys, "environmentKeys",
+      key => isNulFreeUnicode(key) && key.length > 0 && !key.includes("="),
+      "environmentKeys must contain well-formed nonempty names without NUL or equals");
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
     const query = getNativeBinding()?.readProcessCommand;
     if (!query) throw new ProcSafeError("helper-unavailable", "native process command inspection is unavailable");
@@ -119,7 +125,7 @@ export function listProcesses(options: { timeoutMs: number; includeCommand?: boo
       throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
     }
     const requested = readOption(options, "pids");
-    const pids = requested === undefined ? undefined : selectedValues(requested, "pids", validatePid);
+    const pids = requested === undefined ? undefined : selectedValues(requested, "pids", isValidPid, "pid must be a positive platform PID");
     if (!censusSupported()) {
       throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
     }

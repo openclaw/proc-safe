@@ -91,9 +91,13 @@ export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBind
   return binding;
 }
 
-export function validatePid(pid: number): void {
+export function isValidPid(pid: number): boolean {
   const max = process.platform === "win32" ? 0xffffffff : 0x7fffffff;
-  if (!Number.isInteger(pid) || pid <= 0 || pid > max) {
+  return Number.isInteger(pid) && pid > 0 && pid <= max;
+}
+
+export function validatePid(pid: number): void {
+  if (!isValidPid(pid)) {
     throw new ProcSafeError("invalid-argument", "pid must be a positive platform PID");
   }
 }

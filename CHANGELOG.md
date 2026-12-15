@@ -8,7 +8,7 @@
 
 - Enforce Darwin and Windows census deadlines at the first elapsed nanosecond that reaches the requested timeout, including exact millisecond boundaries.
 
-- Report exceptions from command and census option getters as `operation-failed`, preserving the original cause.
+- Report exceptions from command and census option getters and selection iterators as `operation-failed`, preserving the original cause.
 
 - Report `layout-mismatch` if Windows returns an unexpected nonzero memory-region record size while inspecting selected environment variables.
 
