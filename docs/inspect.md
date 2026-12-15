@@ -47,7 +47,9 @@ bytes throw `layout-mismatch`, since the public API consists of JavaScript strin
 If XNU appends Apple startup metadata without a separating environment boundary,
 inspection with requested environment keys throws `incomplete`; metadata is never returned
 as an environment value. A `pfz=` entry at that aligned boundary is ambiguous even if
-a caller placed it in the environment. Rosetta is refused in Rust with `unsupported-platform` and a diagnostic recommending a
+a caller placed it in the environment. An empty environment entry can also look like padding.
+If a requested name appears after that boundary, including in Apple metadata, inspection throws
+`incomplete`. Rosetta is refused in Rust with `unsupported-platform` and a diagnostic recommending a
 native arm64 runtime. Native x64 on Intel is supported. Arm64 builds establish native
 execution from their compile target without querying `sysctl.proc_translated`. X64 builds
 query translation status; a denied query throws `access-denied` rather than guessing.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report an incomplete Darwin command observation if a requested environment name appears beyond an ambiguous empty entry.
+
 - Keep an enumerated Darwin process as an unknown census row when its fallback kernel record is inaccessible.
 
 - Reject sparse detached-fixture argument lists before spawning and retain each validated argument.

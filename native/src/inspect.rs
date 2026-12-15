@@ -217,6 +217,14 @@ mod macos {
         Ok(&tail[..length])
     }
 
+    fn selected_key<'a>(entry: &[u8], keys: &'a [String]) -> Option<(&'a String, usize)> {
+        let separator = entry.iter().position(|&byte| byte == b'=')?;
+        let key = keys
+            .iter()
+            .find(|key| key.as_bytes() == &entry[..separator])?;
+        Some((key, separator + 1))
+    }
+
     fn parse(bytes: &[u8], keys: &[String]) -> Result<ProcessCommand> {
         let argc = i32::from_ne_bytes(bytes[..4].try_into().unwrap());
         if argc < 0 || argc as usize > bytes.len() - 4 {
@@ -260,19 +268,26 @@ mod macos {
                         "ambiguous Darwin environment boundary",
                     ));
                 }
-                if let Some(separator) = entry.iter().position(|&byte| byte == b'=')
-                    && let Some(key) = keys
-                        .iter()
-                        .find(|key| key.as_bytes() == &entry[..separator])
-                {
+                if let Some((key, value_offset)) = selected_key(entry, keys) {
                     environment.push(EnvironmentEntry {
                         key: key.clone(),
-                        value: string(&entry[separator + 1..])?,
+                        value: string(&entry[value_offset..])?,
                     });
                 }
             }
             if offset == bytes.len() {
                 return Err(failure("incomplete", "unterminated Darwin environment"));
+            }
+            // An empty envp string and padding before Apple's startup vector both
+            // appear as NUL. A later match cannot safely be returned or omitted.
+            if bytes[offset..]
+                .split(|&byte| byte == 0)
+                .any(|entry| selected_key(entry, keys).is_some())
+            {
+                return Err(failure(
+                    "incomplete",
+                    "ambiguous Darwin environment boundary",
+                ));
             }
         }
         Ok(ProcessCommand {

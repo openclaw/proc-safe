@@ -7,8 +7,11 @@ fn main() {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(target_os = "macos")]
-    if args.first().map(String::as_str) == Some("--suspended") {
-        suspended(&args[1..]);
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--suspended" | "--suspended-empty-env")
+    ) {
+        suspended(&args[1..], args[0] == "--suspended-empty-env");
         return;
     }
     #[cfg(target_os = "macos")]
@@ -101,7 +104,7 @@ fn linux_fixture() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn suspended(args: &[String]) {
+fn suspended(args: &[String], empty_env: bool) {
     use std::ffi::CString;
     let strings: Vec<CString> = args
         .iter()
@@ -113,7 +116,12 @@ fn suspended(args: &[String]) {
         .collect();
     argv.push(std::ptr::null_mut());
     let environment = CString::new("PROBE=x").unwrap();
-    let envp = [environment.as_ptr().cast_mut(), std::ptr::null_mut()];
+    let envp = [
+        c"".as_ptr().cast_mut(),
+        environment.as_ptr().cast_mut(),
+        std::ptr::null_mut(),
+    ];
+    let envp = if empty_env { &envp[..] } else { &envp[1..] };
     let mut attributes = std::ptr::null_mut();
     let mut pid = 0;
     unsafe {
