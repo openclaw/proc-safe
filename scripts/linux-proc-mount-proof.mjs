@@ -36,10 +36,20 @@ if (process.argv[2] === "hold") {
       } finally { execFileSync("umount", [path]); }
       assert.equal(readProcessCommand(target).argv.at(-1), "observed");
     }
+    const path = `/proc/${target}`;
+    execFileSync("mount", ["--bind", `/proc/${donor}`, path]);
+    try {
+      children[1].child.stdin.end();
+      await children[1].closed;
+      check(target, "stat");
+      const worker = new Worker(new URL(import.meta.url), { workerData: { target, name: "stat" } });
+      assert.deepEqual(await once(worker, "exit"), [0]);
+    } finally { execFileSync("umount", [path]); }
+    assert.equal(readProcessIdentity(target).exited, false);
     console.log(JSON.stringify({ proof: "procfs-bind-mount", passed: true }));
   } finally {
     for (const { child, closed } of children) {
-      child.stdin.end();
+      if (!child.stdin.writableEnded) child.stdin.end();
       await closed;
     }
   }

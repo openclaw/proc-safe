@@ -121,8 +121,7 @@ pub(crate) fn read_from(root: &File, pid: u32) -> Result<Option<ProcessIdentity>
     let name = CString::new(format!("{pid}/stat")).expect("numeric PID");
     let stat = match procfs::read_at(root, &name) {
         Ok(stat) => stat,
-        Err(error) if error.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {
             if pid != std::process::id() && !visibility_permissive(root) {
                 return Err(super::visibility::denied());
             }

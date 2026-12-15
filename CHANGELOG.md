@@ -4,7 +4,7 @@
 
 - Preserve Linux missing-process results when mount names contain non-UTF-8 bytes.
 
-- Reject bind-mounted process data that could substitute another process's command or stat record on Linux.
+- Reject bind-mounted process data that could substitute another process's command or stat record on Linux. Confirm absence even when a mount refers to a reaped process.
 
 - Reject Linux identity and command lookups when procfs uses an ancestor PID namespace. Check missing-process visibility on the mount used for the lookup.
 
