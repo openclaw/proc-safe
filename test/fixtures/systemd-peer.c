@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(_Generic(&sd_bus_error_free, void (*)(sd_bus_error *): 1, default: 0),
+               "the native error destructor must use libsystemd's void return ABI");
+
 struct state { uint32_t count; };
 static int no_auto_start(sd_bus_message *message, void *userdata, sd_bus_error *error) {
     (void)userdata; (void)error;

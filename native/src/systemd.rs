@@ -74,7 +74,7 @@ api! {
     end: unsafe extern "C" fn(*mut Message, c_int) -> c_int => "sd_bus_message_at_end",
     signature: unsafe extern "C" fn(*mut Message, c_int) -> *const c_char => "sd_bus_message_get_signature",
     message_unref: unsafe extern "C" fn(*mut Message) -> *mut Message => "sd_bus_message_unref",
-    error_free: unsafe extern "C" fn(*mut BusError) -> *mut BusError => "sd_bus_error_free",
+    error_free: unsafe extern "C" fn(*mut BusError) -> () => "sd_bus_error_free",
     close: unsafe extern "C" fn(*mut Bus) -> *mut Bus => "sd_bus_close_unref",
 }
 static API: OnceLock<std::result::Result<Api, String>> = OnceLock::new();
@@ -459,9 +459,7 @@ struct OwnedError {
 }
 impl Drop for OwnedError {
     fn drop(&mut self) {
-        unsafe {
-            (self.api.error_free)(&mut self.error);
-        }
+        unsafe { (self.api.error_free)(&mut self.error) }
     }
 }
 struct OwnedCreds {
