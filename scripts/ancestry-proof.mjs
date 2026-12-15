@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
-import { unallocatedPid } from "./identity-proof-assertions.mjs";
-import { ProcSafeError } from "../dist/errors.js";
+import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
 import { proveAncestryTransitions } from "./ancestry-transitions.mjs";
 import { assertDefaultAncestry } from "./ancestry-proof-assertions.mjs";
 
@@ -41,13 +40,7 @@ export async function proveAncestry() {
     await closed;
   }
   // The released child's numeric PID may already belong to another process.
-  for (const read of [readProcessIdentity, readProcessAncestry]) {
-    if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
-      assert.throws(() => read(unallocatedPid), error => error instanceof ProcSafeError
-        && error.code === "access-denied" && error.details?.reason === "visibility-policy");
-    } else {
-      assert.equal(read(unallocatedPid), null);
-    }
-  }
+  assertUnallocatedPid(readProcessIdentity);
+  assertUnallocatedPid(readProcessAncestry);
   return { checks: 6, stoppedBy: full.stoppedBy };
 }

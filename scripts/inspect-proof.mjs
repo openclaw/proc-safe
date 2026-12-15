@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { inspectFixture } from "./inspection-fixture.mjs";
-import { unallocatedPid } from "./identity-proof-assertions.mjs";
+import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
 import { readWorkerResult } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
@@ -252,7 +252,7 @@ export async function proveInspection() {
     return { platform: process.platform, arch: process.arch, passed: 1 };
   }
   assert.equal(isSupported(), true);
-  assert.equal(readProcessCommand(unallocatedPid), null);
+  assertUnallocatedPid(readProcessCommand);
   let linuxDenial;
   if (process.platform === "linux") {
     assert.throws(() => listProcesses({ timeoutMs: 1000 }), { code: "unsupported-platform" });

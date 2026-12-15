@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
+import { ProcSafeError } from "../dist/errors.js";
+
 // Outside the supported POSIX PID ranges. Windows does not allocate this odd PID.
 export const unallocatedPid = 0x7fffffff;
+
+export function assertUnallocatedPid(read) {
+  if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
+    assert.throws(() => read(unallocatedPid), error => error instanceof ProcSafeError
+      && error.code === "access-denied" && error.details?.reason === "visibility-policy");
+  } else {
+    assert.equal(read(unallocatedPid), null);
+  }
+}
 
 export function assertSameIdentity(actual, expected) {
   if (process.platform !== "linux") return assert.deepEqual(actual, expected);
