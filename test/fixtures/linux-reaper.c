@@ -19,7 +19,9 @@ static int child(void *value) {
     if (args->owner && (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != args->owner)) _exit(94);
     close(STDIN_FILENO);
     close(STDOUT_FILENO);
-    int gate = open(args->fifo, O_RDWR | O_CLOEXEC);
+    // The adopting Node process owns the peer of descriptor 3. Its exit
+    // wakes the adopted child even before the first command is written.
+    int gate = args->fifo ? open(args->fifo, O_RDWR | O_CLOEXEC) : 3;
     if (gate < 0) _exit(90);
     if (write(args->ready, "r", 1) != 1) _exit(91);
     close(args->ready);
@@ -58,9 +60,9 @@ int main(int argc, char **argv) {
         return 10;
     }
     int launch = argc == 7 && strcmp(argv[1], "--launch") == 0;
-    if (!launch && argc != 3) return 2;
-    const char *fifo = launch ? argv[2] : argv[1];
-    if (mkfifo(fifo, 0600) != 0) return 3;
+    if (!launch && !(argc == 3 && strcmp(argv[1], "--adopt") == 0)) return 2;
+    const char *fifo = launch ? argv[2] : NULL;
+    if (fifo && mkfifo(fifo, 0600) != 0) return 3;
     int ready[2];
     if (pipe(ready) != 0) return 4;
     int signal_number = 0;
