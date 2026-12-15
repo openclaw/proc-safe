@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the original cause as `operation-failed` when reading an ancestry option throws, before any PID lookup.
+
 - Reject missing or aliased handles in Windows job output pipe records and release each acquired endpoint.
 
 - Release acquired handles when Windows reports an incomplete job child creation record. A usable child process handle receives a termination attempt before the spawn fails.

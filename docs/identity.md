@@ -27,6 +27,8 @@ miss changes that restore both observed values.
 | `unreadable-parent` | `false` | The parent identity is unknown, including denied access or visibility policy. |
 
 Invalid arguments and failure to identify the starting PID throw `ProcSafeError`.
+If an ancestry option getter throws, the error code is `operation-failed` and
+`cause` retains the original exception. Option reads precede the starting PID lookup.
 Starting with `pid <= 1` throws `invalid-argument` with
 `details: { reason: "init-process" }` before any native read; `readProcessIdentity(1)`
 is unchanged. Ancestry never reads PID 0 or 1.

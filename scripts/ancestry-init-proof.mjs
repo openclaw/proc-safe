@@ -22,6 +22,20 @@ for (const pid of [Symbol("pid"), object, "1", 1n, null]) {
     && error.code === "invalid-argument" && error.details?.reason !== "init-process");
 }
 assert.equal(coercions, 0);
+for (const failing of ["maxDepth", "throughPid"]) {
+  const cause = new Error("option failed");
+  const reads = [];
+  const options = new Proxy({}, {
+    get(_target, key) {
+      reads.push(key);
+      if (key === failing) throw cause;
+      return undefined;
+    },
+  });
+  assert.throws(() => readProcessAncestry(42, options), error => error instanceof ProcSafeError
+    && error.code === "operation-failed" && error.cause === cause);
+  assert.deepEqual(reads, failing === "maxDepth" ? ["maxDepth"] : ["maxDepth", "throughPid"]);
+}
 assert.equal(nativeLoads, 0);
 if (isMainThread) {
   const worker = new Worker(new URL(import.meta.url));

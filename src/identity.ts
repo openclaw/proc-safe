@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, validatePid } from "./native.js";
+import { readOption } from "./options.js";
 import { walkProcessAncestry } from "./identity-ancestry.js";
 
 export type ProcessIdentity = {
@@ -43,11 +44,11 @@ export function readProcessAncestry(pid: number, options?: { maxDepth?: number; 
     throw new ProcSafeError("invalid-argument", "ancestry requires a PID greater than 1", { details: { reason: "init-process" } });
   }
   validatePid(pid);
-  const maxDepth = options?.maxDepth ?? 32;
+  const maxDepth = readOption(options, "maxDepth") ?? 32;
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
     throw new ProcSafeError("invalid-argument", "maxDepth must be a positive safe integer");
   }
-  const throughPid = options?.throughPid;
+  const throughPid = readOption(options, "throughPid");
   if (throughPid !== undefined) validatePid(throughPid);
   const self = readProcessIdentity(pid);
   return self === null ? null : walkProcessAncestry(self, maxDepth, throughPid, readProcessIdentity);
