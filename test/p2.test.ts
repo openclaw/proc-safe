@@ -12,6 +12,14 @@ test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("diagnostics
 test("raw spawn rejects NUL-containing arguments", () => {
   expect(() => spawnRawWithoutConsole({ executable: "node", args: ["a\0b"] })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
+test("raw spawn rejects text that changes during native encoding", () => {
+  for (const text of ["\ud800", "\udfff"]) {
+    for (const options of [{ executable: text }, { executable: "fixture", cwd: text },
+      { executable: "fixture", args: [text] }]) {
+      expect(() => spawnRawWithoutConsole(options)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+    }
+  }
+});
 test("raw spawn rejects a missing argument before platform or native access", () => {
   expect(() => spawnRawWithoutConsole({ executable: "node", args: new Array<string>(1) }))
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));

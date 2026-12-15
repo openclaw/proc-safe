@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding } from "./native.js";
+import { isNulFreeUnicode } from "./native-text.js";
 
 function requirePlatform(platform: NodeJS.Platform): void {
   if (process.platform !== platform) throw new ProcSafeError("unsupported-platform", `test fixture requires ${platform}`);
@@ -21,9 +22,8 @@ export function spawnRawWithoutConsole(options: {
   args?: readonly string[];
   cwd?: string;
 }): { readonly pid: number } {
-  const validString = (value: unknown): value is string => typeof value === "string" && !value.includes("\0");
   const executable = options?.executable;
-  if (!validString(executable) || !executable) throw new ProcSafeError("invalid-argument", "invalid fixture executable");
+  if (!isNulFreeUnicode(executable) || !executable) throw new ProcSafeError("invalid-argument", "invalid fixture executable");
   const requested = options.args;
   const args: string[] = [];
   if (requested !== undefined) {
@@ -31,12 +31,12 @@ export function spawnRawWithoutConsole(options: {
     const count = requested.length;
     for (let index = 0; index < count; index++) {
       const value = requested[index];
-      if (!validString(value)) throw new ProcSafeError("invalid-argument", "invalid fixture argument");
+      if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "invalid fixture argument");
       args.push(value);
     }
   }
   const cwd = options.cwd;
-  if (cwd !== undefined && (!validString(cwd) || !cwd)) throw new ProcSafeError("invalid-argument", "invalid fixture cwd");
+  if (cwd !== undefined && (!isNulFreeUnicode(cwd) || !cwd)) throw new ProcSafeError("invalid-argument", "invalid fixture cwd");
   requirePlatform("win32");
   const spawn = getNativeBinding()?.spawnRawWithoutConsole;
   if (!spawn) throw new ProcSafeError("helper-unavailable", "native detached-spawn fixture is unavailable");
