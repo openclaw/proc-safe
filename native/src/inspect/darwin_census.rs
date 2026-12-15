@@ -1,4 +1,4 @@
-use super::{ProcessSnapshot, macos};
+use super::{ProcessSnapshot, budget::Budget, macos};
 use crate::{
     error::{failure, io},
     identity::{macos::KernelRecord, read_process_identity},
@@ -7,7 +7,6 @@ use napi::Result;
 use std::{
     collections::HashSet,
     mem::{size_of, zeroed},
-    time::Instant,
 };
 
 #[cfg(test)]
@@ -18,20 +17,6 @@ thread_local! {
     /// Runs between a row's topology read and its trailing birth-identity read.
     static BEFORE_TRAILING_IDENTITY: std::cell::RefCell<Option<Hook>> =
         const { std::cell::RefCell::new(None) };
-}
-
-struct Budget {
-    started: Instant,
-    timeout_ms: f64,
-}
-
-impl Budget {
-    fn check(&self) -> Result<()> {
-        if self.started.elapsed().as_secs_f64() * 1000.0 >= self.timeout_ms {
-            return Err(failure("timeout", "process census exceeded timeoutMs"));
-        }
-        Ok(())
-    }
 }
 
 fn empty_row(pid: u32) -> ProcessSnapshot {
@@ -137,16 +122,7 @@ pub fn list(
     include_command: bool,
     selected: Option<Vec<u32>>,
 ) -> Result<Vec<ProcessSnapshot>> {
-    let budget = Budget {
-        started: Instant::now(),
-        timeout_ms,
-    };
-    if !timeout_ms.is_finite() || timeout_ms <= 0.0 {
-        return Err(failure(
-            "invalid-argument",
-            "timeoutMs must be positive and finite",
-        ));
-    }
+    let budget = Budget::new(timeout_ms)?;
     budget.check()?;
     if include_command && !macos::supported()? {
         return Err(failure(

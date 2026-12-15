@@ -90,14 +90,30 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
   } catch (error) { throw fromNativeError(error); }
 }
 
+// Convert positive finite binary64 milliseconds to the first elapsed nanosecond
+// at or beyond the deadline. Multiplying a fractional Number first can round down.
+function censusTimeoutNanos(ms: number): bigint {
+  if (Number.isInteger(ms)) return BigInt(ms) * 1_000_000n;
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, ms);
+  const bits = view.getBigUint64(0);
+  const exponent = Number(bits >> 52n);
+  const fraction = bits & ((1n << 52n) - 1n);
+  const significand = exponent === 0 ? fraction : fraction + (1n << 52n);
+  // Every noninteger binary64 has a negative power-of-two exponent.
+  const denominator = 1n << BigInt(1075 - Math.max(1, exponent));
+  return (significand * 1_000_000n + denominator - 1n) / denominator;
+}
+
 /** Complete Darwin or Windows PID census; unreadable facts remain explicitly unknown. */
 export function listProcesses(options: { timeoutMs: number; includeCommand?: boolean; pids?: readonly number[] }): ProcessSnapshot[] {
-  const start = performance.now();
+  const start = process.hrtime.bigint();
   try {
     const timeoutMs = readOption(options, "timeoutMs");
     if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite");
     }
+    const timeoutNanos = censusTimeoutNanos(timeoutMs);
     const includeCommand = readOption(options, "includeCommand");
     if (includeCommand !== undefined && typeof includeCommand !== "boolean") {
       throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
@@ -118,7 +134,7 @@ export function listProcesses(options: { timeoutMs: number; includeCommand?: boo
       ...(row.identity === undefined ? {} : { identity: Object.freeze(row.identity) }),
       ...(row.command === undefined ? {} : { command: commandResult(row.command) }),
     }));
-    if (performance.now() - start >= timeoutMs) throw new ProcSafeError("timeout", "process census exceeded timeoutMs");
+    if (process.hrtime.bigint() - start >= timeoutNanos) throw new ProcSafeError("timeout", "process census exceeded timeoutMs");
     return rows;
   } catch (error) { throw fromNativeError(error); }
 }

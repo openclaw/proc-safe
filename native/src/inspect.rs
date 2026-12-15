@@ -87,6 +87,9 @@ pub fn list_processes(
 #[cfg(target_os = "linux")]
 mod linux;
 
+#[cfg(any(target_os = "macos", windows, test))]
+mod budget;
+
 #[cfg(target_os = "macos")]
 mod darwin_census;
 
@@ -363,6 +366,7 @@ fn wow64_ranges_can_end_at_but_never_cross_four_gib() {
 
 #[cfg(windows)]
 mod windows {
+    use super::budget::Budget;
     use super::*;
     use std::{
         ffi::c_void,
@@ -692,20 +696,6 @@ mod windows {
         Ok(result)
     }
 
-    struct Budget {
-        started: std::time::Instant,
-        timeout_ms: f64,
-    }
-
-    impl Budget {
-        fn check(&self) -> Result<()> {
-            if self.started.elapsed().as_secs_f64() * 1000.0 >= self.timeout_ms {
-                return Err(failure("timeout", "process census exceeded timeoutMs"));
-            }
-            Ok(())
-        }
-    }
-
     fn token_owner(handle: HANDLE) -> Result<Vec<u8>> {
         let mut token = std::ptr::null_mut();
         if unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) } == 0 {
@@ -768,16 +758,7 @@ mod windows {
         include_command: bool,
         selected: Option<Vec<u32>>,
     ) -> Result<Vec<ProcessSnapshot>> {
-        let budget = Budget {
-            started: std::time::Instant::now(),
-            timeout_ms,
-        };
-        if !timeout_ms.is_finite() || timeout_ms <= 0.0 {
-            return Err(failure(
-                "invalid-argument",
-                "timeoutMs must be positive and finite",
-            ));
-        }
+        let budget = Budget::new(timeout_ms)?;
         budget.check()?;
         const PID_CAP: usize = 65_536;
         let mut pids = vec![0u32; PID_CAP];
