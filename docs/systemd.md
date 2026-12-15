@@ -87,8 +87,8 @@ type SystemdArg =
 `SystemdSignature` accepts `s`, `o`, `u`, `i`, `t`, `b`, `(sb)`, `(sus)`,
 `(sasbttttuii)`, and arrays of each (`as`, `a(sus)`, etc.). The native layer
 validates the actual reply layout. Unsupported or incomplete reply layouts throw
-`"layout-mismatch"`; they never produce partial results. Arguments reject NUL
-strings, out-of-range integers, and unsigned 64-bit values outside bigint's wire range.
+`"layout-mismatch"`; they never produce partial results. Addresses, target fields and string arguments reject NUL and unpaired UTF-16 surrogates before native conversion.
+Arguments also reject out-of-range integers, and unsigned 64-bit values outside bigint's wire range.
 
 `SystemdValue` contains the corresponding scalar, readonly tuple, or typed array.
 `t` is always bigint. `(sb)` is `[string, boolean]`; `(sus)` is

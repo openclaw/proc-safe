@@ -11,6 +11,10 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
   const options = { timeoutMs: 2000 };
   same(isSupported(), true);
   await fails(() => SystemdBus.connectPrivatePeer(stalledAddress, { timeoutMs: 25 }), "timeout");
+  await fails(async () => {
+    const alias = await SystemdBus.connectPrivatePeer(fixtureAddress.replace(/\ufffd$/, "\ud800"), options);
+    await alias.close();
+  }, "invalid-argument");
   const bus = await SystemdBus.connectPrivatePeer(fixtureAddress, options);
   same(bus.peer, { pid: fixturePid, uid: process.geteuid() });
   same(Object.isFrozen(bus) && Object.isFrozen(bus.peer), true);
@@ -54,6 +58,8 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     await fails(() => bus.call(at("Large"), [], { ...options, replyBudgetBytes: 32 }), "incomplete");
     await fails(() => bus.getProperty(at("Exec"), "a(sasbttttuii)", { ...options, replyBudgetBytes: 32 }), "incomplete");
     // The wire remains usable after a property, remote error, or decode-budget failure.
+    await fails(() => bus.call(at("Echo"), [{ type: "s", value: "\udfff" }], options), "invalid-argument");
+    same(await bus.call(at("Echo"), [{ type: "s", value: "\ufffd\u{1f642}" }], options), ["\ufffd\u{1f642}"]);
     same(await bus.call(at("Echo"), [{ type: "s", value: "alive" }], options), ["alive"]);
     let timerRan = false;
     const pending = bus.call(at("Delay"), [{ type: "u", value: 150 }], options);

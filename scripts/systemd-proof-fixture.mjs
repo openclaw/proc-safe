@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 
 export async function withSystemdFixture(prove) {
   const directory = await mkdtemp(join(tmpdir(), "proc-systemd-"));
-  const socket = join(directory, "socket");
+  const socket = join(directory, "socket-\ufffd");
   const binary = join(directory, "peer");
   let child;
   const stalledSockets = new Set();

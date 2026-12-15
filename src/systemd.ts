@@ -1,5 +1,6 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
+import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding } from "./native.js";
 import type { NativeSystemdBus } from "./native-binding.js";
 
@@ -47,7 +48,7 @@ export type SystemdTarget = {
 const constructorKey = Symbol("systemd owner");
 function invalid(message: string): never { throw new ProcSafeError("invalid-argument", message); }
 function text(value: string, name: string): string {
-  if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
+  if (!isNulFreeUnicode(value) || value.length === 0) invalid(`${name} must be a nonempty NUL-free Unicode string`);
   return value;
 }
 function peerCredential(value: number | undefined, min: number, max: number): number {
@@ -152,7 +153,7 @@ export class SystemdBus implements AsyncDisposable {
       const value = arg.value;
       switch (type) {
         case "s": case "o":
-          if (typeof value !== "string" || value.includes("\0")) invalid("string argument must be NUL-free");
+          if (!isNulFreeUnicode(value)) invalid("string argument must be well-formed Unicode without NUL");
           break;
         case "u": case "i":
           if (!Number.isInteger(value) || value < (type === "u" ? 0 : -0x80000000) || value > (type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
