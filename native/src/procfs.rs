@@ -2,9 +2,12 @@ use crate::error::{failure, io};
 use napi::Result;
 use std::{
     ffi::{CStr, CString},
-    fs::File,
+    fs::{File, OpenOptions},
     io::{Read, Result as IoResult},
-    os::fd::{AsRawFd, FromRawFd},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::fs::OpenOptionsExt,
+    },
 };
 
 fn raw_open_at(directory: &File, name: &CStr, flags: libc::c_int) -> IoResult<File> {
@@ -112,7 +115,11 @@ pub(crate) fn check_filesystem(file: &File) -> Result<()> {
 }
 
 pub(crate) fn root() -> Result<File> {
-    let root = File::open("/proc").map_err(io)?;
+    let root = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
+        .open("/proc")
+        .map_err(io)?;
     check_filesystem(&root)?;
     // A mount in an ancestor PID namespace can have the same numeric self PID.
     // Its NStgid contains one number for each namespace down to the caller.
