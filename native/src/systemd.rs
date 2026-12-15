@@ -681,7 +681,10 @@ impl Owner {
                 let name = unsafe { CStr::from_ptr(error.error.name) }.to_string_lossy();
                 let code = if name.ends_with(".AccessDenied") || name.ends_with(".AuthFailed") {
                     "access-denied"
-                } else if name.ends_with(".NoReply") || name.ends_with(".Timeout") {
+                } else if name.ends_with(".NoReply")
+                    || name.ends_with(".Timeout")
+                    || name == "org.freedesktop.DBus.Error.TimedOut"
+                {
                     "timeout"
                 } else {
                     "operation-failed"

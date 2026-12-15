@@ -33,6 +33,8 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     await assert.rejects(() => bus.call(at("Deny"), [], options), e => e instanceof ProcSafeError
       && e.code === "access-denied" && e.details?.reason === undefined
       && e.details?.dbusErrorName === "org.freedesktop.DBus.Error.AccessDenied"); passed++;
+    await assert.rejects(() => bus.call(at("TimedOut"), [], options), e => e instanceof ProcSafeError
+      && e.code === "timeout" && e.details?.dbusErrorName === "org.freedesktop.DBus.Error.TimedOut"); passed++;
     await assert.rejects(() => bus.call(at("Missing"), [], options), e => e.details?.dbusErrorName === "org.freedesktop.systemd1.NoSuchUnit"); passed++;
     await fails(() => bus.getProperty(at("Text"), "u", options), "layout-mismatch");
     await fails(() => bus.call(at("Large"), [], { ...options, replyBudgetBytes: 32 }), "incomplete");

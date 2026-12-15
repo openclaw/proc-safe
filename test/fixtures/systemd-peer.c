@@ -57,6 +57,7 @@ static int method(sd_bus_message *m, void *userdata, sd_bus_error *error) {
     if (!strcmp(name, "Nothing")) return sd_bus_reply_method_return(m, "");
     if (!strcmp(name, "Big")) return sd_bus_reply_method_return(m, "t", UINT64_MAX);
     if (!strcmp(name, "Deny")) return sd_bus_error_set_const(error, SD_BUS_ERROR_ACCESS_DENIED, "denied");
+    if (!strcmp(name, "TimedOut")) return sd_bus_error_set_const(error, SD_BUS_ERROR_TIMED_OUT, "timed out");
     if (!strcmp(name, "Missing")) return sd_bus_error_set_const(error, "org.freedesktop.systemd1.NoSuchUnit", "missing");
     if (!strcmp(name, "Large")) { char value[2048]; memset(value, 'x', sizeof(value) - 1); value[sizeof(value) - 1] = 0; return sd_bus_reply_method_return(m, "s", value); }
     if (!strcmp(name, "Scalars")) {
@@ -88,6 +89,7 @@ static const sd_bus_vtable vtable[] = {
     SD_BUS_METHOD("Nothing", "", "", method, 0),
     SD_BUS_METHOD("Big", "", "t", method, 0),
     SD_BUS_METHOD("Deny", "", "", method, 0),
+    SD_BUS_METHOD("TimedOut", "", "", method, 0),
     SD_BUS_METHOD("Missing", "", "", method, 0),
     SD_BUS_METHOD("Large", "", "s", method, 0),
     SD_BUS_METHOD("Scalars", "souitb", "b", method, 0),
