@@ -124,6 +124,13 @@ impl Deadline {
             .filter(|d| !d.is_zero())
             .ok_or_else(|| failure("timeout", "systemd deadline exceeded"))
     }
+    fn receive<T>(
+        self,
+        receiver: &mpsc::Receiver<T>,
+    ) -> std::result::Result<T, mpsc::RecvTimeoutError> {
+        // Even a zero-duration receive observes queued replies and disconnection.
+        receiver.recv_timeout(self.0.saturating_duration_since(Instant::now()))
+    }
     fn micros(self) -> Result<u64> {
         Ok(self
             .remaining()?
@@ -212,20 +219,11 @@ impl Task for ReceiveTask {
     type Output = Value;
     type JsValue = Value;
     fn compute(&mut self) -> Result<Value> {
-        // A completed native operation remains successful if libuv delivers it later.
-        if let Ok(result) = self.reply.try_recv() {
-            return result;
-        }
         match self.deadline {
-            Some(d) => self
-                .reply
-                .recv_timeout(d.remaining()?)
-                .map_err(|e| match e {
-                    mpsc::RecvTimeoutError::Timeout => {
-                        failure("timeout", "systemd deadline exceeded")
-                    }
-                    _ => failure("operation-failed", "systemd owner thread exited"),
-                })?,
+            Some(d) => d.receive(&self.reply).map_err(|e| match e {
+                mpsc::RecvTimeoutError::Timeout => failure("timeout", "systemd deadline exceeded"),
+                _ => failure("operation-failed", "systemd owner thread exited"),
+            })?,
             None => self
                 .reply
                 .recv()
@@ -236,6 +234,7 @@ impl Task for ReceiveTask {
         Ok(output)
     }
 }
+
 pub struct ConnectTask {
     ready: mpsc::Receiver<Result<Option<(u32, u32)>>>,
     sender: Option<mpsc::Sender<Request>>,
@@ -245,11 +244,7 @@ impl Task for ConnectTask {
     type Output = NativeSystemdBus;
     type JsValue = NativeSystemdBus;
     fn compute(&mut self) -> Result<NativeSystemdBus> {
-        let ready = match self.ready.try_recv() {
-            Ok(result) => Ok(result),
-            Err(_) => self.ready.recv_timeout(self.deadline.remaining()?),
-        };
-        let peer = ready.map_err(|e| match e {
+        let peer = self.deadline.receive(&self.ready).map_err(|e| match e {
             mpsc::RecvTimeoutError::Timeout => {
                 failure("timeout", "systemd connection deadline exceeded")
             }
@@ -836,4 +831,28 @@ fn valid_signature(signature: &str) -> bool {
         inner,
         "s" | "o" | "u" | "i" | "t" | "b" | "(sb)" | "(sus)" | "(sasbttttuii)"
     )
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_request_observes_its_channel_state() {
+        let deadline = Some(Deadline(Instant::now()));
+        let (sender, reply) = mpsc::channel();
+        let mut task = ReceiveTask { reply, deadline };
+        assert_eq!(
+            task.compute().err().unwrap().reason,
+            "timeout: systemd deadline exceeded"
+        );
+
+        sender.send(Ok(Value::U32(17))).unwrap();
+        drop(sender);
+        assert!(matches!(task.compute(), Ok(Value::U32(17))));
+        assert_eq!(
+            task.compute().err().unwrap().reason,
+            "operation-failed: systemd owner thread exited"
+        );
+    }
 }
