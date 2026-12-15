@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit command environment keys and census PID filters to the selection’s initial length when caller code appends entries during inspection.
+
 - Reject invalid D-Bus argument counts before a method can be dispatched with missing arguments.
 
 - Return `null` for FreeBSD identity and ancestry queries on a confirmed live thread ID.

@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, test, expect } from "vitest";
+import { afterAll, beforeAll, test, expect, vi } from "vitest";
 import { readProcessCommand, listProcesses } from "../src/inspect.js";
+import * as native from "../src/native.js";
 import { verifyWindowsRuntime } from "../scripts/windows-runtime.mjs";
 
 const nativeDarwin = process.env.PROC_SAFE_NATIVE === "require" && process.platform === "darwin";
@@ -33,12 +34,45 @@ test("inspection rejects sparse environment key selections before native access"
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
-test("inspection preserves typed failure when a key iterator throws", () => {
+test("invalid selection lengths fail before reading any element", () => {
+  for (const length of [-1, NaN, Infinity, 0.5, 0x100000000, "0", Symbol()]) {
+    const selection = new Proxy([], { get: (_, key) => {
+      if (key === "length") return length;
+      throw new Error("unexpected selection read");
+    } });
+    expect(() => readProcessCommand(process.pid, { environmentKeys: selection }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+    expect(() => listProcesses({ timeoutMs: 1000, pids: selection }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+});
+
+test.each([{ keys: [] as string[] }, { keys: ["SELECTED"] }])("inspection preserves a throwing iterator for $keys", ({ keys }) => {
   const cause = new Error("key iteration failed");
-  const keys = ["SELECTED"];
   keys[Symbol.iterator] = () => { throw cause; };
-  expect(() => readProcessCommand(process.pid, { environmentKeys: keys }))
-    .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  const binding = vi.spyOn(native, "getNativeBinding");
+  try {
+    expect(() => readProcessCommand(process.pid, { environmentKeys: keys }))
+      .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+    expect(binding).not.toHaveBeenCalled();
+  } finally { binding.mockRestore(); }
+});
+
+test("empty key selections validate iterator acquisition without consuming values", () => {
+  const cause = new Error("next getter failed");
+  const binding = vi.spyOn(native, "getNativeBinding");
+  try {
+    for (const [iterator, expected] of [
+      [{ get next() { throw cause; } }, cause],
+      [1, expect.any(TypeError)],
+    ] as const) {
+      const keys: string[] = [];
+      Object.defineProperty(keys, Symbol.iterator, { value: () => iterator });
+      expect(() => readProcessCommand(process.pid, { environmentKeys: keys }))
+        .toThrow(expect.objectContaining({ code: "operation-failed", cause: expected }));
+    }
+    expect(binding).not.toHaveBeenCalled();
+  } finally { binding.mockRestore(); }
 });
 
 test.runIf(process.env.PROC_SAFE_NATIVE === "require")("real command inspection and Worker boundary", () => {

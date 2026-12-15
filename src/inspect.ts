@@ -43,15 +43,39 @@ function commandSupported(): boolean {
   return censusSupported() || process.platform === "linux" && ["x64", "arm64"].includes(process.arch);
 }
 
+function selectedValues<T>(values: readonly T[], label: string, validate: (value: T) => void): T[] {
+  try {
+    if (!Array.isArray(values)) throw new ProcSafeError("invalid-argument", `${label} must be an array`);
+    const count = values.length;
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+      throw new ProcSafeError("invalid-argument", `invalid ${label} length`);
+    }
+    if (count === 0) {
+      // Acquire and close the iterator without consuming an unselected value.
+      const [] = values;
+      return [];
+    }
+    const selected = new Set<T>();
+    let consumed = 0;
+    for (const value of values) {
+      validate(value);
+      selected.add(value);
+      if (++consumed === count) break;
+    }
+    return [...selected];
+  } catch (error) { throw fromNativeError(error); }
+}
+
 /** Exact command observation; only explicitly named environment keys leave native code. */
 export function readProcessCommand(pid: number, options?: { environmentKeys?: readonly string[] }): ProcessCommand | null {
   validatePid(pid);
   try {
     const requestedKeys = options?.environmentKeys ?? [];
-    const keys = Array.isArray(requestedKeys) ? [...new Set<string>(requestedKeys)] : undefined;
-    if (!keys || keys.some(key => !isNulFreeUnicode(key) || !key || key.includes("="))) {
-      throw new ProcSafeError("invalid-argument", "environmentKeys must contain well-formed nonempty names without NUL or equals");
-    }
+    const keys = selectedValues(requestedKeys, "environmentKeys", key => {
+      if (!isNulFreeUnicode(key) || !key || key.includes("=")) {
+        throw new ProcSafeError("invalid-argument", "environmentKeys must contain well-formed nonempty names without NUL or equals");
+      }
+    });
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
     const query = getNativeBinding()?.readProcessCommand;
     if (!query) throw new ProcSafeError("helper-unavailable", "native process command inspection is unavailable");
@@ -73,13 +97,7 @@ export function listProcesses(options: { timeoutMs: number; includeCommand?: boo
     throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
   }
   const requested = options.pids;
-  let pids: number[] | undefined;
-  if (requested !== undefined) {
-    if (!Array.isArray(requested)) throw new ProcSafeError("invalid-argument", "pids must be an array of platform PIDs");
-    const selected = new Set<number>();
-    for (const pid of requested) { validatePid(pid); selected.add(pid); }
-    pids = [...selected];
-  }
+  const pids = requested === undefined ? undefined : selectedValues(requested, "pids", validatePid);
   if (!censusSupported()) {
     throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
   }

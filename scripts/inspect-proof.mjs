@@ -25,6 +25,10 @@ function observe(pid, expected) {
   assert.equal(command.environment.__proto__, "literal");
   assert.equal(Object.hasOwn(command.environment, "PROC_SAFE_PRIVATE"), false);
   assert.equal(Object.hasOwn(command.environment, "PATH"), false);
+  const growing = ["PROC_SAFE_VISIBLE"];
+  Object.defineProperty(growing, 0, { get() { growing.push("PROC_SAFE_PRIVATE"); return "PROC_SAFE_VISIBLE"; } });
+  assert.deepEqual(readProcessCommand(pid, { environmentKeys: growing }).environment,
+    { PROC_SAFE_VISIBLE: "chosen=é🦞" });
   const unicodeKeys = ["PROC_SAFE_\ufffd", "PROC_SAFE_\u{1f642}"];
   assert.deepEqual(readProcessCommand(pid, { environmentKeys: unicodeKeys }).environment,
     { [unicodeKeys[0]]: "replacement", [unicodeKeys[1]]: "supplementary" });
@@ -36,6 +40,11 @@ function observe(pid, expected) {
   assert.equal(Object.isFrozen(command.environment), true);
   assert.deepEqual(readProcessCommand(pid).environment, {});
   assert.deepEqual(readProcessCommand(pid, { environmentKeys: [...keys, ...keys] }).environment, command.environment);
+  if (process.platform === "darwin" || process.platform === "win32") {
+    const selected = [pid];
+    Object.defineProperty(selected, 0, { get() { selected.push(process.pid); return pid; } });
+    assert.deepEqual(listProcesses({ timeoutMs: 5000, pids: selected }).map(row => row.pid), [pid]);
+  }
   if (process.platform === "win32") {
     assert.equal(resolve(command.cwd).toLowerCase(), resolve(expected.cwd).toLowerCase());
     assert.equal(typeof command.commandLine, "string");
