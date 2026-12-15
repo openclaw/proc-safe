@@ -42,3 +42,23 @@ test("child exit collection checks its own native method", () => {
   expect(reaper.collectOwnedChildExit("all-owned")).toEqual({ kind: "none" });
   expect(collectOwnedChildExit).toHaveBeenCalledWith(undefined);
 });
+
+test.each([
+  { platform: "linux", name: "isChildSubreaper", operation: reaper.isChildSubreaper,
+    peers: ["becomeChildSubreaper", "inspectChildWaitState", "reapChild"], answer: true, args: [] },
+  { platform: "win32", name: "isCurrentProcessInJob", operation: jobs.isCurrentProcessInJob,
+    peers: ["createWindowsJob", "openWindowsJob", "openPinnedProcess"], answer: true, args: [] },
+  { platform: "linux", name: "collectOwnedChildExit", operation: () => reaper.collectOwnedChildExit(37),
+    peers: [], answer: { kind: "reaped", pid: 37 }, args: [37] },
+])("$name calls the method it checked with the original addon as receiver", row => {
+  Object.defineProperty(process, "platform", { value: row.platform });
+  Object.defineProperty(process, "arch", { value: "x64" });
+  const binding = Object.fromEntries(row.peers.map(key => [key, vi.fn()]));
+  const method = vi.fn(function (this: unknown) { expect(this).toBe(binding); return row.answer; });
+  const read = vi.fn().mockReturnValueOnce(method).mockReturnValue(true);
+  Object.defineProperty(binding, row.name, { get: read });
+  getNativeBinding.mockReturnValue(binding);
+  expect(row.operation()).toEqual(row.answer);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(method.mock.calls).toEqual([row.args]);
+});

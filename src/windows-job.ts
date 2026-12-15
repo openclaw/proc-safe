@@ -4,7 +4,7 @@ import path from "node:path";
 import { isUint8Array } from "node:util/types";
 import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
-import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
+import { requireNativeMethods, type NativeJob, type NativeJobChild, type NativePinnedProcess } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { readInput, readOption } from "./options.js";
@@ -41,12 +41,8 @@ function binding() {
   if (process.platform !== "win32" || !["arm64", "x64"].includes(process.arch)) {
     throw new ProcSafeError("unsupported-platform", "Windows jobs require Windows x64 or arm64");
   }
-  const native = getNativeBinding();
-  if (typeof native?.createWindowsJob !== "function" || typeof native.openWindowsJob !== "function"
-    || typeof native.openPinnedProcess !== "function" || typeof native.isCurrentProcessInJob !== "function") {
-    throw new ProcSafeError("helper-unavailable", "native Windows jobs are unavailable");
-  }
-  return native as Required<Pick<typeof native, "createWindowsJob" | "openWindowsJob" | "openPinnedProcess" | "isCurrentProcessInJob">>;
+  return requireNativeMethods(getNativeBinding(),
+    ["createWindowsJob", "openWindowsJob", "openPinnedProcess", "isCurrentProcessInJob"], "native Windows jobs are unavailable");
 }
 function nativeOwner<T extends object, N>(map: WeakMap<T, N>, value: T): N {
   const native = map.get(value);

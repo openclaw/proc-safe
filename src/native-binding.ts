@@ -1,3 +1,4 @@
+import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { DarwinCoalition } from "./darwin.js";
 import type { PageCacheResidency } from "./diagnostics.js";
@@ -77,4 +78,15 @@ export interface NativeBinding {
   openWindowsJob?(name: string): NativeJob | null;
   openPinnedProcess?(pid: number, imagePath: string | undefined, startTimeMicros: number | undefined, access: string): NativePinnedProcess | null;
   isCurrentProcessInJob?(): boolean;
+}
+
+/** Capture each checked method once and preserve its addon receiver across caller option reads. */
+export function requireNativeMethods<K extends keyof NativeBinding>(
+  native: NativeBinding | undefined, names: readonly K[], unavailable: string,
+): Required<Pick<NativeBinding, K>> {
+  return Object.fromEntries(names.map(name => {
+    const method = native?.[name];
+    if (typeof method !== "function") throw new ProcSafeError("helper-unavailable", unavailable);
+    return [name, (...args: unknown[]) => Reflect.apply(method, native, args)];
+  })) as Required<Pick<NativeBinding, K>>;
 }
