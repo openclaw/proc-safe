@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -226,6 +226,26 @@ if (!isMainThread) {
   try {
     const fixture = join(directory, "fixture");
     execFileSync("cc", [fileURLToPath(new URL("../test/fixtures/linux-reaper.c", import.meta.url)), "-o", fixture]);
+    // The fixture execs this failing owner after its clone is ready on the FIFO.
+    // As subreaper we can observe and collect that clone even if startup failed.
+    becomeChildSubreaper();
+    const failed = spawnSync(fixture, ["--launch", join(directory, "failed.fifo"), process.execPath,
+      "-e", "process.stdout.write(process.argv[1]);process.exitCode=17", "--"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: 5000 });
+    assert.equal(failed.status, 17);
+    const orphan = Number(failed.stdout);
+    assert.ok(Number.isSafeInteger(orphan) && orphan > 1);
+    let exit;
+    try {
+      waitExited(orphan);
+    } finally {
+      if (inspectChildWaitState(orphan).kind === "running") {
+        process.kill(orphan, "SIGKILL");
+        waitExited(orphan);
+      }
+      exit = reapChild(orphan);
+    }
+    assert.equal(exit.signal, "SIGKILL");
     for (const context of contexts) {
       const result = execFileSync(fixture, ["--launch", join(directory, `${context}.fifo`),
         process.execPath, fileURLToPath(new URL(import.meta.url)), context, fixture],
@@ -238,6 +258,6 @@ if (!isMainThread) {
           `trace-${context}-${selection}`], { timeout: 5000 });
       }
     }
-    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 18 }));
+    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 19 }));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

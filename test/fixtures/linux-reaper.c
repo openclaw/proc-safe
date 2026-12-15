@@ -12,10 +12,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-struct child_args { const char *fifo; int ready; int signal_number; int code; };
+struct child_args { const char *fifo; int ready; int signal_number; int code; pid_t owner; };
 
 static int child(void *value) {
     struct child_args *args = value;
+    if (args->owner && (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != args->owner)) _exit(94);
     close(STDIN_FILENO);
     close(STDOUT_FILENO);
     int gate = open(args->fifo, O_RDWR | O_CLOEXEC);
@@ -68,7 +69,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "rtmin") == 0) signal_number = SIGRTMIN;
         if (strcmp(argv[2], "rtmax") == 0) signal_number = SIGRTMAX;
     }
-    struct child_args args = { fifo, ready[1], signal_number, launch ? 42 : 23 };
+    struct child_args args = { fifo, ready[1], signal_number, launch ? 42 : 23, launch ? getpid() : 0 };
     pid_t pid;
     if (launch) {
         // No exit signal: __WALL is required. Exec keeps this direct child
