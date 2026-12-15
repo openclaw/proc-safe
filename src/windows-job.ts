@@ -76,16 +76,19 @@ export class WindowsJob implements Disposable {
   assignProcess(target: PinnedProcess): void { call(() => nativeOwner(jobs, this).assign(nativeOwner(pinned, target))); }
   spawn(options: WindowsJobSpawnOptions): WindowsJobChild {
     const job = nativeOwner(jobs, this);
-    text(options.executable, "executable");
-    text(options.commandLine, "commandLine");
-    if (options.stdin !== undefined && options.stdin !== "null" && options.stdin !== "pipe") {
+    const executable = text(options.executable, "executable");
+    const commandLine = text(options.commandLine, "commandLine");
+    const stdin = options.stdin;
+    if (stdin !== undefined && stdin !== "null" && stdin !== "pipe") {
       throw new ProcSafeError("invalid-argument", "stdin must be null or pipe");
     }
-    if (options.cwd !== undefined) text(options.cwd, "cwd");
+    const cwd = options.cwd;
+    if (cwd !== undefined) text(cwd, "cwd");
+    const env = options.env;
     let environment: string[] | undefined;
-    if (options.env !== undefined) {
+    if (env !== undefined) {
       const entries = new Map<string, string>();
-      for (const [name, value] of Object.entries(options.env)) {
+      for (const [name, value] of Object.entries(env)) {
         text(name, "environment name");
         text(value, "environment value", true);
         const folded = name.toUpperCase();
@@ -97,7 +100,7 @@ export class WindowsJob implements Disposable {
       environment = [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([, entry]) => entry);
     }
-    return createChild(call(() => job.spawn(options.executable, options.commandLine, options.cwd, environment, options.stdin === "pipe")));
+    return createChild(call(() => job.spawn(executable, commandLine, cwd, environment, stdin === "pipe")));
   }
   processIds(): number[] { return call(() => nativeOwner(jobs, this).processIds()); }
   accounting(): { readonly activeProcesses: number; readonly totalProcesses: number; readonly terminatedProcesses: number } {

@@ -41,6 +41,21 @@ test("pins forward each validated identity expectation exactly once", () => {
   expect(birth).toHaveBeenCalledTimes(1);
 });
 
+test("Windows jobs spawn with the executable, command and handles selected during validation", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const executable = vi.fn().mockReturnValueOnce("expected.exe").mockReturnValue("other.exe");
+  const commandLine = vi.fn().mockReturnValueOnce("expected.exe arg").mockReturnValue("other.exe");
+  const input = vi.fn().mockReturnValueOnce("pipe").mockReturnValue("null");
+  const directory = vi.fn().mockReturnValueOnce("work").mockReturnValue("other");
+  const environment = vi.fn().mockReturnValueOnce({ SELECTED: "first" }).mockReturnValue({ OTHER: "second" });
+  WindowsJob.create().spawn({
+    get executable() { return executable(); }, get commandLine() { return commandLine(); },
+    get stdin() { return input(); }, get cwd() { return directory(); }, get env() { return environment(); },
+  });
+  expect(spawnJobChild).toHaveBeenCalledWith("expected.exe", "expected.exe arg", "work", ["SELECTED=first"], true);
+  for (const getter of [executable, commandLine, input, directory, environment]) expect(getter).toHaveBeenCalledTimes(1);
+});
+
 test("Windows job environment blocks order entries by name", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   WindowsJob.create().spawn({ executable: "app.exe", commandLine: "app.exe", env: {
