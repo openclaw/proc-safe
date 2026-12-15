@@ -86,9 +86,10 @@ test("the archive reader finds bundled dependencies through a linked npm install
     symlinkSync(dirname(npm), link, process.platform === "win32" ? "junction" : "dir");
     const artifact = await releaseArchive(directory, "linked-fixture", "1.0.0");
     const inspector = new URL("../scripts/inspect-release-archive.mjs", import.meta.url).href;
-    const result = execFileSync("node", ["--input-type=module", "-e",
-      `import { inspectReleaseArchive } from ${JSON.stringify(inspector)}; console.log(JSON.stringify(await inspectReleaseArchive(...process.argv.slice(1))));`,
-      join(directory, artifact.filename), join(directory, "cache"), artifact.integrity], {
+    const runner = join(directory, "inspect-linked.mjs");
+    writeFileSync(runner, `import { inspectReleaseArchive } from ${JSON.stringify(inspector)};
+      console.log(JSON.stringify(await inspectReleaseArchive(...process.argv.slice(2))));`);
+    const result = execFileSync("node", [runner, join(directory, artifact.filename), join(directory, "cache"), artifact.integrity], {
       env: { ...process.env, npm_execpath: join(link, "npm-cli.js") }, encoding: "utf8", timeout: 15_000,
     });
     expect(JSON.parse(result)).toEqual({ name: artifact.name, version: artifact.version });
