@@ -397,11 +397,14 @@ async function operations() {
   const verified = PinnedProcess.open(process.pid, { expect: { imagePath: self.imagePath, startTimeMicros: self.identity.startTimeMicros } });
   verified.close(); self.close(); self.close();
   assert.throws(() => self.identity, e => e.code === "invalid-argument");
-  const name = `Local\\proc-safe-${process.pid}-${isMainThread ? "main" : "worker"}-${Date.now()}`;
+  const name = `Local\\proc-safe-${process.pid}-${isMainThread ? "main" : "worker"}-${Date.now()}-\ufffd`;
   assert.equal(WindowsJob.open(name), null);
   const job = WindowsJob.create({ name });
   assert.ok(Object.isFrozen(job));
   assert.throws(() => WindowsJob.create({ name }), e => e.code === "operation-failed");
+  const malformed = name.slice(0, -1) + "\ud800";
+  assert.throws(() => WindowsJob.open(malformed), e => e.code === "invalid-argument");
+  assert.throws(() => WindowsJob.create({ name: malformed }), e => e.code === "invalid-argument");
   const peer = WindowsJob.open(name);
   assert.deepEqual(peer.processIds(), []);
   assert.deepEqual(job.accounting(), { activeProcesses: 0, totalProcesses: 0, terminatedProcesses: 0 });

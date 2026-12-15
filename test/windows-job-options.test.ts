@@ -1,14 +1,15 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const { createWindowsJob, openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
+const { createWindowsJob, openWindowsJob, openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
   createWindowsJob: vi.fn(),
+  openWindowsJob: vi.fn(() => null),
   openPinnedProcess: vi.fn(() => null),
   spawnJobChild: vi.fn(() => ({})),
 }));
 vi.mock("../src/native.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/native.js")>(),
   getNativeBinding: () => ({
-    createWindowsJob: (...args: unknown[]) => { createWindowsJob(...args); return { spawn: spawnJobChild }; }, openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
+    createWindowsJob: (...args: unknown[]) => { createWindowsJob(...args); return { spawn: spawnJobChild }; }, openWindowsJob, openPinnedProcess, isCurrentProcessInJob: vi.fn(),
   }),
 }));
 vi.mock("node:child_process", async importOriginal => ({
@@ -30,6 +31,36 @@ test("job creation uses the first observed job name", () => {
   WindowsJob.create({ get name() { return name(); } });
   expect(createWindowsJob).toHaveBeenLastCalledWith("expected", true, false);
   expect(name).toHaveBeenCalledTimes(1);
+});
+
+test("native job strings preserve scalar values and reject unpaired surrogates before acquisition", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const job = WindowsJob.create();
+  vi.clearAllMocks();
+  for (const value of ["bad\ud800", "bad\udfff"]) {
+    const invalid = expect.objectContaining({ code: "invalid-argument" });
+    expect(() => WindowsJob.create({ name: value })).toThrow(invalid);
+    expect(() => WindowsJob.open(value)).toThrow(invalid);
+    expect(() => PinnedProcess.open(21, { expect: { imagePath: value } })).toThrow(invalid);
+    const launch = { executable: "app.exe", commandLine: "app.exe" };
+    for (const field of ["executable", "commandLine", "cwd"]) {
+      expect(() => job.spawn({ ...launch, [field]: value })).toThrow(invalid);
+    }
+    expect(() => job.spawn({ ...launch, env: { [value]: "x" } })).toThrow(invalid);
+    expect(() => job.spawn({ ...launch, env: { K: value } })).toThrow(invalid);
+  }
+  for (const native of [createWindowsJob, openWindowsJob, openPinnedProcess, spawnJobChild]) {
+    expect(native).not.toHaveBeenCalled();
+  }
+  const text = "a\ufffd\u{1f98a}";
+  WindowsJob.create({ name: text });
+  WindowsJob.open(text);
+  PinnedProcess.open(21, { expect: { imagePath: text } });
+  job.spawn({ executable: text, commandLine: text, cwd: text, env: { [text]: text } });
+  expect(createWindowsJob).toHaveBeenCalledWith(text, true, false);
+  expect(openWindowsJob).toHaveBeenCalledWith(text);
+  expect(openPinnedProcess).toHaveBeenCalledWith(21, text, undefined, "observe");
+  expect(spawnJobChild).toHaveBeenCalledWith(text, text, text, [text + "=" + text], false);
 });
 
 test("Job creation rejects nonboolean breakaway permission", () => {

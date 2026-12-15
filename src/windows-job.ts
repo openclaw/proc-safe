@@ -5,6 +5,7 @@ import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
+import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding, validatePid } from "./native.js";
 
 export type WindowsJobSpawnOptions = {
@@ -44,6 +45,12 @@ function text(value: string, label: string, empty = false): string {
   }
   return value;
 }
+function nativeText(value: string, label: string, empty = false): string {
+  if (!isNulFreeUnicode(value) || (!empty && value.length === 0)) {
+    throw new ProcSafeError("invalid-argument", `${label} must be a ${empty ? "" : "nonempty "}well-formed Unicode string without NUL`);
+  }
+  return value;
+}
 function uint(value: number, label: string, min = 0): number {
   if (!Number.isInteger(value) || value < min || value > 0xffffffff) {
     throw new ProcSafeError("invalid-argument", `${label} must be an unsigned 32-bit integer${min ? " greater than zero" : ""}`);
@@ -60,7 +67,7 @@ export class WindowsJob implements Disposable {
   static create(options?: { name?: string; killOnJobClose?: boolean; allowBreakaway?: boolean }): WindowsJob {
     const native = binding();
     const name = options?.name;
-    if (name !== undefined) text(name, "name");
+    if (name !== undefined) nativeText(name, "name");
     const kill = options?.killOnJobClose ?? true;
     if (typeof kill !== "boolean") throw new ProcSafeError("invalid-argument", "killOnJobClose must be boolean");
     const allowBreakaway = options?.allowBreakaway ?? false;
@@ -69,7 +76,7 @@ export class WindowsJob implements Disposable {
   }
   static open(name: string): WindowsJob | null {
     const native = binding();
-    text(name, "name");
+    nativeText(name, "name");
     const resource = call(() => native.openWindowsJob(name));
     return resource === null ? null : new WindowsJob(resource, key);
   }
@@ -77,21 +84,21 @@ export class WindowsJob implements Disposable {
   assignProcess(target: PinnedProcess): void { call(() => nativeOwner(jobs, this).assign(nativeOwner(pinned, target))); }
   spawn(options: WindowsJobSpawnOptions): WindowsJobChild {
     const job = nativeOwner(jobs, this);
-    const executable = text(options.executable, "executable");
-    const commandLine = text(options.commandLine, "commandLine");
+    const executable = nativeText(options.executable, "executable");
+    const commandLine = nativeText(options.commandLine, "commandLine");
     const stdin = options.stdin;
     if (stdin !== undefined && stdin !== "null" && stdin !== "pipe") {
       throw new ProcSafeError("invalid-argument", "stdin must be null or pipe");
     }
     const cwd = options.cwd;
-    if (cwd !== undefined) text(cwd, "cwd");
+    if (cwd !== undefined) nativeText(cwd, "cwd");
     const env = options.env;
     let environment: string[] | undefined;
     if (env !== undefined) {
       const entries = new Map<string, string>();
       for (const [name, value] of Object.entries(env)) {
-        text(name, "environment name");
-        text(value, "environment value", true);
+        nativeText(name, "environment name");
+        nativeText(value, "environment value", true);
         const folded = name.toUpperCase();
         if (name.includes("=") || entries.has(folded)) {
           throw new ProcSafeError("invalid-argument", "environment names must be unique ignoring case and contain no equals sign");
@@ -154,7 +161,7 @@ export class PinnedProcess implements Disposable {
       throw new ProcSafeError("invalid-argument", "access must be observe, lifetime-owner, or job-member");
     }
     const imagePath = expect?.imagePath;
-    if (imagePath !== undefined) text(imagePath, "imagePath");
+    if (imagePath !== undefined) nativeText(imagePath, "imagePath");
     const startTimeMicros = expect?.startTimeMicros;
     if (startTimeMicros !== undefined && (!Number.isSafeInteger(startTimeMicros) || startTimeMicros < 0)) {
       throw new ProcSafeError("invalid-argument", "startTimeMicros must be a nonnegative safe integer");

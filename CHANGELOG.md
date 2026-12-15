@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject unpaired surrogates in Windows job names, job spawn options and pinned process image expectations before native conversion can select a different object or value.
+
 - Preserve exact systemd peer addresses and D-Bus strings by rejecting unpaired UTF-16 surrogates before connecting or submitting a request.
 
 - Reject malformed Unicode in filesystem launch paths, arguments and environment entries before Node can substitute another path or value.

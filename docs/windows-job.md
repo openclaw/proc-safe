@@ -19,6 +19,8 @@ const code = child.exitCode(); // null while running, otherwise the unsigned exi
 const { activeProcesses } = job.accounting();
 ```
 
+Job names, job spawn strings (including environment keys and values), and pinned image expectations must be well-formed Unicode without NUL. An unpaired UTF-16 surrogate raises `invalid-argument`.
+
 ## API
 
 ```ts
