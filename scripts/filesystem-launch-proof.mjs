@@ -57,7 +57,9 @@ async function prove() {
   try {
     const replacementPath = join(root, "\ufffd");
     mkdirSync(replacementPath);
-    assert.throws(() => prepareFilesystemRestrictedLaunch({ ...options, readWritePaths: [join(root, "\ud800")] }),
+    // Some runtimes normalize a lone surrogate inside path.join before the API sees it.
+    const malformedPath = root + "/\ud800";
+    assert.throws(() => prepareFilesystemRestrictedLaunch({ ...options, readWritePaths: [malformedPath] }),
       { code: "invalid-argument" });
     const unicodeLaunch = prepareFilesystemRestrictedLaunch({ ...options, executable: "/bin/sh",
       readWritePaths: [replacementPath], args: ["-c", 'printf %s "$1" > "$2"', "fixture", "\u{1f642}", join(replacementPath, "marker")] });
