@@ -12,6 +12,10 @@ test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("diagnostics
 test("raw spawn rejects NUL-containing arguments", () => {
   expect(() => spawnRawWithoutConsole({ executable: "node", args: ["a\0b"] })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
+test("raw spawn rejects a missing argument before platform or native access", () => {
+  expect(() => spawnRawWithoutConsole({ executable: "node", args: new Array<string>(1) }))
+    .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+});
 test("disabled P2 capabilities never load native code", () => {
   const result = execFileSync(process.execPath, ["--input-type=module", "-e", `
     import assert from 'node:assert/strict';

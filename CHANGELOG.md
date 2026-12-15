@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject sparse detached-fixture argument lists before spawning and retain each validated argument.
 - Reject malformed filesystem grant lists, paths, arguments and environment values with `invalid-argument` before preparing a launch.
 - Apply the validated page limit throughout a Linux residency sample.
 - Apply the verified systemd deadline, target and argument values to the operation sent to the owner thread. Reject missing argument entries before submission.

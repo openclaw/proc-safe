@@ -22,15 +22,25 @@ export function spawnRawWithoutConsole(options: {
   cwd?: string;
 }): { readonly pid: number } {
   const validString = (value: unknown): value is string => typeof value === "string" && !value.includes("\0");
-  if (!options || !validString(options.executable) || !options.executable ||
-    (options.args !== undefined && (!Array.isArray(options.args) || !options.args.every(validString))) ||
-    (options.cwd !== undefined && (!validString(options.cwd) || !options.cwd))) {
-    throw new ProcSafeError("invalid-argument", "fixture executable, arguments, and cwd must be strings without NULs");
+  const executable = options?.executable;
+  if (!validString(executable) || !executable) throw new ProcSafeError("invalid-argument", "invalid fixture executable");
+  const requested = options.args;
+  const args: string[] = [];
+  if (requested !== undefined) {
+    if (!Array.isArray(requested)) throw new ProcSafeError("invalid-argument", "fixture args must be an array");
+    const count = requested.length;
+    for (let index = 0; index < count; index++) {
+      const value = requested[index];
+      if (!validString(value)) throw new ProcSafeError("invalid-argument", "invalid fixture argument");
+      args.push(value);
+    }
   }
+  const cwd = options.cwd;
+  if (cwd !== undefined && (!validString(cwd) || !cwd)) throw new ProcSafeError("invalid-argument", "invalid fixture cwd");
   requirePlatform("win32");
   const spawn = getNativeBinding()?.spawnRawWithoutConsole;
   if (!spawn) throw new ProcSafeError("helper-unavailable", "native detached-spawn fixture is unavailable");
-  try { return Object.freeze({ pid: spawn(options.executable, [...options.args ?? []], options.cwd) }); }
+  try { return Object.freeze({ pid: spawn(executable, args, cwd) }); }
   catch (error) { throw fromNativeError(error); }
 }
 
