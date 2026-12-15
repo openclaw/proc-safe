@@ -26,7 +26,11 @@ export async function proveAncestry() {
     assert.deepEqual(throughParent.chain.map(identity => identity.pid), [child.pid, process.pid]);
     assert.equal(throughParent.complete, true);
     assert.equal(throughParent.stoppedBy, "through-pid");
-    const throughSelf = readProcessAncestry(child.pid, { throughPid: child.pid });
+    let targetReads = 0;
+    const throughSelf = readProcessAncestry(child.pid, {
+      get throughPid() { return ++targetReads === 1 ? child.pid : process.pid; },
+    });
+    assert.equal(targetReads, 1);
     assert.deepEqual(throughSelf.chain.map(identity => identity.pid), [child.pid]);
     assert.equal(throughSelf.complete, true);
     assert.equal(throughSelf.stoppedBy, "through-pid");

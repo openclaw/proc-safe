@@ -47,9 +47,10 @@ export function readProcessAncestry(pid: number, options?: { maxDepth?: number; 
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
     throw new ProcSafeError("invalid-argument", "maxDepth must be a positive safe integer");
   }
-  if (options?.throughPid !== undefined) validatePid(options.throughPid);
+  const throughPid = options?.throughPid;
+  if (throughPid !== undefined) validatePid(throughPid);
   const self = readProcessIdentity(pid);
-  return self === null ? null : walkProcessAncestry(self, maxDepth, options?.throughPid, readProcessIdentity);
+  return self === null ? null : walkProcessAncestry(self, maxDepth, throughPid, readProcessIdentity);
 }
 
 export function isSupported(): boolean {

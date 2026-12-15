@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Honor the validated ancestry stop PID when options are supplied through a getter.
 - Sort Windows job environment entries by variable name, including names that are prefixes of others.
 - Capture Windows process pin expectations once so the verified image and birth time reach the native open.
 - Reject sparse command-inspection environment key lists with `invalid-argument` before native access.
