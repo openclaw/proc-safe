@@ -219,7 +219,10 @@ export function spawnWindowsProcess(command: string, args: readonly string[], op
   if (!breakawayFromJob) return spawn(command, [...args], spawnOptions);
   binding();
   text(command, "command");
-  if (!path.win32.isAbsolute(command)) throw new ProcSafeError("invalid-argument", "breakaway spawning requires an absolute executable path");
+  // A single leading separator still resolves against the launcher's current drive.
+  if (!path.win32.isAbsolute(command) || path.win32.parse(command).root.length <= 1) {
+    throw new ProcSafeError("invalid-argument", "breakaway spawning requires a fully qualified executable path");
+  }
   const payloadArgs: string[] = [];
   for (const arg of args) payloadArgs.push(text(arg, "argument", true));
   if (spawnOptions.shell) throw new ProcSafeError("invalid-argument", "breakaway spawning does not support a shell");

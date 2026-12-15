@@ -244,7 +244,9 @@ by Windows Task Scheduler.
 `spawnWindowsProcess(command, args, options)` delegates to Node's `spawn` unchanged
 unless `breakawayFromJob: true` is explicitly requested. The default route works
 on all Node platforms and does not load a native binding. The opt-in route requires
-Windows x64/ARM64 and an explicit executable path, and rejects shell execution.
+Windows x64/ARM64 and a fully qualified executable path, such as `C:\apps\tool.exe`
+or `\\server\share\tool.exe`. A path rooted on the current drive, such as
+`\apps\tool.exe`, is rejected. Shell execution is also rejected.
 
 The payload has a new process group and no console window. The opt-in route
 launches the package's native `proc-safe-spawn.exe` with the caller-supplied stdio,

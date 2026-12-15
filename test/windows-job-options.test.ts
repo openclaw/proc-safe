@@ -76,6 +76,21 @@ test("breakaway refuses shell execution and unsupported platforms", () => {
   expect(() => spawnWindowsProcess("node", [], { breakawayFromJob: true })).toThrow(expect.objectContaining({ code: "unsupported-platform" }));
 });
 
+test("breakaway requires an executable path independent of the current drive", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  vi.mocked(spawn).mockClear();
+  for (const command of ["tool.exe", "D:apps\\tool.exe", "\\apps\\tool.exe", "/apps/tool.exe", "\\\\server"]) {
+    expect(() => spawnWindowsProcess(command, [], { breakawayFromJob: true }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+  expect(spawn).not.toHaveBeenCalled();
+  for (const command of ["D:\\apps\\tool.exe", "D:/apps/tool.exe", "\\\\server\\share\\tool.exe",
+    "\\\\?\\D:\\apps\\tool.exe", "\\\\?\\UNC\\server\\share\\tool.exe"]) {
+    spawnWindowsProcess(command, [], { breakawayFromJob: true });
+    expect(spawn).toHaveBeenLastCalledWith(expect.any(String), ["quoted", command, command], expect.any(Object));
+  }
+});
+
 test("breakaway validates the payload options that the launcher replaces", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   vi.mocked(spawn).mockClear();
