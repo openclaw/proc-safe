@@ -1,3 +1,4 @@
+import { readInput } from "./options.js";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { isNulFreeUnicode } from "./native-text.js";
@@ -44,34 +45,34 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
     args.push(flag, value);
   };
   const countOf = (values: readonly string[], description: string): number => {
-    if (!Array.isArray(values)) throw new ProcSafeError("invalid-argument", description);
-    const count = values.length;
+    if (!readInput(description, () => Array.isArray(values))) throw new ProcSafeError("invalid-argument", description);
+    const count = readInput(description, () => values.length);
     if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
       throw new ProcSafeError("invalid-argument", "invalid filesystem launch array length");
     }
     return count;
   };
-  const readOnly = options.readOnlyPaths;
+  const readOnly = readInput("read-only paths", () => options.readOnlyPaths);
   const readOnlyCount = countOf(readOnly, "filesystem grants must be arrays of paths");
-  const readWrite = options.readWritePaths;
+  const readWrite = readInput("read-write paths", () => options.readWritePaths);
   const readWriteCount = countOf(readWrite, "filesystem grants must be arrays of paths");
-  const argv = options.args ?? [];
+  const argv = readInput("filesystem launch args", () => options.args) ?? [];
   const count = countOf(argv, "filesystem launch args must be an array");
-  for (let i = 0; i < readOnlyCount; i++) addPath("--read-only", readOnly[i]);
-  for (let i = 0; i < readWriteCount; i++) addPath("--read-write", readWrite[i]);
-  const cwd = options.cwd;
+  for (let i = 0; i < readOnlyCount; i++) addPath("--read-only", readInput("read-only path", () => readOnly[i]));
+  for (let i = 0; i < readWriteCount; i++) addPath("--read-write", readInput("read-write path", () => readWrite[i]));
+  const cwd = readInput("filesystem launch cwd", () => options.cwd);
   if (cwd !== undefined) addPath("--cwd", cwd);
-  const env = options.env ?? {};
-  if (typeof env !== "object" || Array.isArray(env)) throw new ProcSafeError("invalid-argument", "filesystem launch env must be an object");
-  for (const [key, value] of Object.entries(env)) {
+  const env = readInput("filesystem launch env", () => options.env) ?? {};
+  if (typeof env !== "object" || readInput("filesystem launch env", () => Array.isArray(env))) throw new ProcSafeError("invalid-argument", "filesystem launch env must be an object");
+  for (const [key, value] of readInput("filesystem launch env", () => Object.entries(env))) {
     if (!key || key.includes("=") || !isNulFreeUnicode(key) || !isNulFreeUnicode(value)) {
       throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and well-formed Unicode without NUL");
     }
     args.push("--env", `${key}=${value}`);
   }
-  addPath("--", options.executable);
+  addPath("--", readInput("filesystem launch executable", () => options.executable));
   for (let i = 0; i < count; i++) {
-    const value = argv[i];
+    const value = readInput("filesystem launch argument", () => argv[i]);
     if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must be well-formed Unicode without NUL");
     args.push(value);
   }
