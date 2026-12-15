@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `layout-mismatch` if the Windows command-line parser returns a null argument entry during process inspection.
+
 - Enforce Darwin and Windows census deadlines at the first elapsed nanosecond that reaches the requested timeout, including exact millisecond boundaries.
 
 - Report exceptions from command and census option getters as `operation-failed`, preserving the original cause.

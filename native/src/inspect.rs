@@ -334,6 +334,44 @@ fn check_region_size(
     Ok(())
 }
 
+// A non-null entry comes from Shell32's owned argument table. Its storage must
+// be readable through the terminator or the supplied bound.
+#[cfg(any(windows, test))]
+unsafe fn parsed_argument(argument: *const u16, bound: usize) -> Result<String> {
+    if argument.is_null() {
+        return Err(failure("layout-mismatch", "null parsed argument"));
+    }
+    let mut length = 0;
+    while length < bound && unsafe { *argument.add(length) } != 0 {
+        length += 1;
+    }
+    if length == bound {
+        return Err(failure("layout-mismatch", "unterminated parsed argument"));
+    }
+    String::from_utf16(unsafe { std::slice::from_raw_parts(argument, length) })
+        .map_err(|_| failure("layout-mismatch", "invalid parsed argument UTF-16"))
+}
+
+#[test]
+fn parsed_arguments_check_the_pointer_and_terminator_before_decoding() {
+    let valid = [0u16];
+    assert_eq!(unsafe { parsed_argument(valid.as_ptr(), 1) }.unwrap(), "");
+    let invalid = [0xd800u16, 0];
+    let unterminated = [120u16, 121];
+    for (pointer, bound) in [
+        (std::ptr::null(), 2),
+        (invalid.as_ptr(), 2),
+        (unterminated.as_ptr(), 2),
+    ] {
+        assert!(
+            unsafe { parsed_argument(pointer, bound) }
+                .unwrap_err()
+                .reason
+                .starts_with("layout-mismatch:")
+        );
+    }
+}
+
 #[test]
 fn a_short_region_query_does_not_consult_last_error() {
     let no_error = || panic!("last error is undefined after a successful query");
@@ -681,17 +719,7 @@ mod windows {
         }
         let mut result = Vec::new();
         for &argument in unsafe { std::slice::from_raw_parts(owner.0, count as usize) } {
-            let mut length = 0;
-            while length < input.len() && unsafe { *argument.add(length) } != 0 {
-                length += 1;
-            }
-            if length == input.len() {
-                return Err(failure("layout-mismatch", "unterminated parsed argument"));
-            }
-            result.push(
-                String::from_utf16(unsafe { std::slice::from_raw_parts(argument, length) })
-                    .map_err(|_| failure("layout-mismatch", "invalid parsed argument UTF-16"))?,
-            );
+            result.push(unsafe { parsed_argument(argument, input.len()) }?);
         }
         Ok(result)
     }
