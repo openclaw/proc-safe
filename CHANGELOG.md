@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep parent-side Windows job stdout and stderr readers non-inheritable from creation so concurrent child launches cannot inherit them.
+
 - Keep startup hotkeys and monitor values out of the Windows breakaway launcher's inherited-handle list and cleanup.
 
 - Report `layout-mismatch` if the Windows command-line parser returns a null argument entry during process inspection.

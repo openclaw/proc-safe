@@ -742,8 +742,8 @@ impl NativeJob {
             lpSecurityDescriptor: null_mut(),
             bInheritHandle: 1,
         };
-        let (stdout, stdout_write) = pipe(&sa)?;
-        let (stderr, stderr_write) = pipe(&sa)?;
+        let (stdout, stdout_write) = output_pipe()?;
+        let (stderr, stderr_write) = output_pipe()?;
         let (stdin, stdin_write) = if pipe_stdin {
             let (reader, writer) = input_pipe(&sa)?;
             (reader, Some(writer))
@@ -861,15 +861,22 @@ impl NativeJob {
     }
 }
 
-fn pipe(sa: &SECURITY_ATTRIBUTES) -> Result<(Handle, Handle)> {
+fn private_pipe() -> Result<(Handle, Handle)> {
     let mut read = null_mut();
     let mut write = null_mut();
-    if unsafe { CreatePipe(&mut read, &mut write, sa, 0) } == 0 {
+    if unsafe { CreatePipe(&mut read, &mut write, null(), 0) } == 0 {
         return Err(win_error("CreatePipe"));
     }
     let read = Handle::new(read, "CreatePipe(read)")?;
     let write = Handle::new(write, "CreatePipe(write)")?;
-    if unsafe { SetHandleInformation(read.get()?, HANDLE_FLAG_INHERIT, 0) } == 0 {
+    Ok((read, write))
+}
+
+fn output_pipe() -> Result<(Handle, Handle)> {
+    // A concurrent launch with general inheritance must never receive the parent's reader.
+    let (read, write) = private_pipe()?;
+    if unsafe { SetHandleInformation(write.get()?, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
+    {
         return Err(win_error("SetHandleInformation"));
     }
     Ok((read, write))
@@ -1154,6 +1161,22 @@ pub fn is_current_process_in_job() -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_child_writer_becomes_inheritable() {
+        fn inherits(handle: &Handle) -> bool {
+            let mut flags = 0;
+            assert_ne!(
+                unsafe { GetHandleInformation(handle.get().unwrap(), &mut flags) },
+                0
+            );
+            flags & HANDLE_FLAG_INHERIT != 0
+        }
+        let (read, write) = private_pipe().unwrap();
+        assert!(!inherits(&read) && !inherits(&write));
+        let (read, write) = output_pipe().unwrap();
+        assert!(!inherits(&read) && inherits(&write));
+    }
 
     #[test]
     fn rollback_failure_preserves_the_duplication_error_across_the_owner_poll() {
