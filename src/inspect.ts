@@ -1,5 +1,6 @@
 import { ProcSafeError } from "./errors.js";
 import { isNulFreeUnicode } from "./native-text.js";
+import { readOption } from "./options.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, isValidPid, validatePid } from "./native.js";
 import type { ProcessIdentity } from "./identity.js";
@@ -41,11 +42,6 @@ function censusSupported(): boolean {
 
 function commandSupported(): boolean {
   return censusSupported() || process.platform === "linux" && ["x64", "arm64"].includes(process.arch);
-}
-
-function readOption<T, K extends keyof T>(options: T | undefined, key: K): T[K] | undefined {
-  try { return options?.[key]; }
-  catch (cause) { throw new ProcSafeError("operation-failed", `failed to read ${String(key)} option`, { cause }); }
 }
 
 function selectedValues<T>(values: readonly T[], label: string, valid: (value: T) => boolean, invalidValue: string): T[] {

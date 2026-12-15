@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report exceptions from systemd connection and call option getters as `operation-failed` before authenticating a peer or submitting a request.
+
 - Keep parent-side Windows job stdout and stderr readers non-inheritable from creation so concurrent child launches cannot inherit them.
 
 - Keep startup hotkeys and monitor values out of the Windows breakaway launcher's inherited-handle list and cleanup.

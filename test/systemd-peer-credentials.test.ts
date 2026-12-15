@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const connect = vi.hoisted(() => vi.fn());
-vi.mock("../src/native.js", () => ({ getNativeBinding: () => ({ connectSystemd: connect }) }));
+const binding = vi.hoisted(() => vi.fn(() => ({ connectSystemd: connect })));
+vi.mock("../src/native.js", () => ({ getNativeBinding: binding }));
+import { ProcSafeError } from "../src/errors.js";
 import { SystemdBus } from "../src/systemd.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -20,6 +22,33 @@ test.each(["connectPrivatePeer", "connectUserManager"] as const)("%s captures bo
   expect(uid).toHaveBeenCalledTimes(1);
   await bus.close();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("connection option getters cannot impersonate a peer credential failure", async () => {
+  const cause = new ProcSafeError("access-denied", "peer mismatch", { details: { reason: "peer-uid-mismatch" } });
+  binding.mockClear();
+  for (const factory of ["connectPrivatePeer", "connectUserManager", "connectBroker", "connectMachineBroker"] as const) {
+    await expect(SystemdBus[factory]("address", { get timeoutMs(): number { throw cause; } }))
+      .rejects.toMatchObject({ code: "operation-failed", cause, details: undefined });
+  }
+  expect(binding).not.toHaveBeenCalled();
+});
+
+test("call option getters fail before submitting a property or method", async () => {
+  const cause = Object.create(null);
+  const getProperty = vi.fn(), call = vi.fn();
+  connect.mockResolvedValueOnce({ getProperty, call, close: vi.fn().mockResolvedValue(undefined) });
+  const bus = await SystemdBus.connectBroker("address", { timeoutMs: 1000 });
+  const target = { path: "/sample", interface: "example.Sample", member: "Value" };
+  try {
+    for (const key of ["timeoutMs", "replyBudgetBytes"] as const) {
+      const options = Object.defineProperty({ timeoutMs: 1000 }, key, { get() { throw cause; } });
+      await expect(bus.call(target, [], options)).rejects.toMatchObject({ code: "operation-failed", cause });
+      await expect(bus.getProperty(target, "s", options)).rejects.toMatchObject({ code: "operation-failed", cause });
+    }
+    expect(getProperty).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+  } finally { await bus.close(); }
 });
 
 test("credential observation failures close the newly acquired connection", async () => {

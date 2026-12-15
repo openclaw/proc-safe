@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { readOption } from "./options.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding } from "./native.js";
@@ -58,13 +59,13 @@ function peerCredential(value: number | undefined, min: number, max: number): nu
   return value;
 }
 function validateTimeout(value: SystemdConnectOptions): number {
-  const timeoutMs = value?.timeoutMs;
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
+  const timeoutMs = readOption(value, "timeoutMs");
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
   return timeoutMs;
 }
 function validateOptions(value: SystemdCallOptions) {
   const timeoutMs = validateTimeout(value);
-  const budget = value.replyBudgetBytes ?? 1024 * 1024;
+  const budget = readOption(value, "replyBudgetBytes") ?? 1024 * 1024;
   if (!Number.isSafeInteger(budget) || budget < 1) invalid("replyBudgetBytes must be a positive safe integer");
   return { timeoutMs, budget };
 }
