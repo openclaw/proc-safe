@@ -102,6 +102,17 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     if unsafe { ConvertSidToStringSidW(information.TokenAppContainer, &mut text) } == 0 {
         return Err(win_error("ConvertSidToStringSidW"));
     }
+    unsafe { take_sid_string(text) }.map(Some)
+}
+
+// A non-null result is the UTF-16 string allocated by ConvertSidToStringSidW.
+unsafe fn take_sid_string(text: *mut u16) -> Result<String> {
+    if text.is_null() {
+        return Err(failure(
+            "layout-mismatch",
+            "missing AppContainer SID string",
+        ));
+    }
     // Windows SID strings are bounded by the 15-subauthority binary format.
     let mut chars = 0;
     while chars < 192 && unsafe { *text.add(chars) } != 0 {
@@ -119,12 +130,18 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     unsafe {
         LocalFree(text.cast());
     }
-    result.map(Some)
+    result
 }
 
 #[cfg(test)]
 mod tests {
-    use super::app_container_flag;
+    use super::{app_container_flag, take_sid_string};
+
+    #[test]
+    fn missing_converted_sid_is_a_layout_error() {
+        let error = unsafe { take_sid_string(std::ptr::null_mut()) }.unwrap_err();
+        assert!(error.reason.starts_with("layout-mismatch:"));
+    }
 
     #[test]
     fn every_nonzero_dword_indicates_an_app_container() {

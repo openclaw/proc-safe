@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return `layout-mismatch` if the Windows SID converter reports success without returning a string.
+
 - Preserve the systemd connection setup error and peer details if closing the rejected connection also fails. Both causes are available to callers.
 
 - Reject misplaced Windows pin identity expectations before opening the PID. Move top-level `imagePath` and `startTimeMicros` fields into `options.expect`. Malformed expectation objects and null access modes are rejected. Throwing pin option getters retain their cause.
