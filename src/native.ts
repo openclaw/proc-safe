@@ -2,7 +2,7 @@ import { inImportContext } from "./native-context.js";
 import { isMusl } from "./linux-libc.js";
 import { createRequire } from "node:module";
 import { ProcSafeError } from "./errors.js";
-import type { NativeBinding } from "./native-binding.js";
+import { requireNativeMethod, type NativeBinding } from "./native-binding.js";
 import { isMissingNativePackage } from "./native-load-error.js";
 import type { ProcSafeNativeMode, ProcSafeNativeStatusReason } from "./native-status.js";
 
@@ -67,7 +67,9 @@ function target(): string | undefined {
   return selectedTarget;
 }
 
-export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBinding | undefined {
+type IdentityMethod = NativeBinding["readProcessIdentity"];
+
+function loadBinding(mode: ProcSafeNativeMode, observed?: { read?: () => IdentityMethod }): NativeBinding | undefined {
   if (mode === "off") return undefined;
   if (!attempted) {
     attempted = true;
@@ -76,7 +78,9 @@ export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBind
       if (selected) {
         binding = inImportContext(() => {
           const candidate = require(`@openclaw/proc-safe-${selected}`) as NativeBinding;
-          loadOutcome = { reason: typeof candidate?.readProcessIdentity === "function" ? "loaded" : "capability-missing" };
+          const method = candidate?.readProcessIdentity;
+          if (observed) observed.read = () => method;
+          loadOutcome = { reason: typeof method === "function" ? "loaded" : "capability-missing" };
           return candidate;
         });
       } else loadOutcome = { reason: "unsupported-target" };
@@ -89,6 +93,21 @@ export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBind
     throw new ProcSafeError("helper-unavailable", "native proc-safe binding is unavailable", { cause: loadError });
   }
   return binding;
+}
+
+export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBinding | undefined {
+  return loadBinding(mode);
+}
+
+/** A cold identity call reuses the property read that classified the addon. */
+export function getNativeIdentityReader() {
+  const mode = getNativeModeSetting().mode;
+  const observed: { read?: () => IdentityMethod } = {};
+  const native = loadBinding(mode, observed);
+  if (!native && mode !== "off" && loadOutcome.reason === "load-failed") {
+    throw new ProcSafeError("helper-unavailable", "native process identity is unavailable", { cause: loadError });
+  }
+  return requireNativeMethod(native, "readProcessIdentity", "native process identity is unavailable", observed.read);
 }
 
 export function isValidPid(pid: number): boolean {

@@ -82,10 +82,10 @@ export interface NativeBinding {
 
 /** Capture the checked method once and preserve the addon receiver. */
 export function requireNativeMethod<K extends keyof NativeBinding>(
-  native: NativeBinding | undefined, name: K, unavailable: string,
+  native: NativeBinding | undefined, name: K, unavailable: string, read = () => native?.[name],
 ): Required<NativeBinding>[K] {
   let method: NativeBinding[K] | undefined;
-  try { method = native?.[name]; }
+  try { method = read(); }
   catch (cause) { throw new ProcSafeError("operation-failed", `failed to read native method ${name}`, { cause }); }
   if (typeof method !== "function") throw new ProcSafeError("helper-unavailable", unavailable);
   return ((...args: unknown[]) => Reflect.apply(method, native, args)) as Required<NativeBinding>[K];

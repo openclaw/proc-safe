@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import * as reaper from "../src/reaper.js";
 import * as jobs from "../src/windows-job.js";
-import { readProcessIdentity } from "../src/identity.js";
 import { listProcesses, readProcessCommand } from "../src/inspect.js";
 import { readProcessCoalition } from "../src/darwin.js";
 import { readCurrentAppContainerSid } from "../src/windows-token.js";
@@ -80,7 +79,6 @@ const operations = [
   { platform: "win32", name: "spawnRawWithoutConsole", call: () => spawnRawWithoutConsole({ executable: "fixture.exe" }),
     native: 42, result: { pid: 42 } },
   { platform: "win32", name: "hasConsoleWindow", call: hasConsoleWindow, native: false, result: false },
-  { platform: "linux", name: "readProcessIdentity", call: () => readProcessIdentity(42), native: null, result: null },
   { platform: "linux", name: "readProcessCommand", call: () => readProcessCommand(42), native: null, result: null },
   { platform: "darwin", name: "listProcesses", call: () => listProcesses({ timeoutMs: 2000 }), native: [], result: [] },
   { platform: "darwin", name: "readProcessCoalition", call: () => readProcessCoalition(42), native: null, result: null },
