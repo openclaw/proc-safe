@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -92,6 +93,39 @@ describe("cold startup observation", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it("accepts a one-MiB sample and rejects the first excess byte", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "proc-safe-size-"));
+    const report = Buffer.alloc(1024 * 1024, 32);
+    report.write("Call graph:\nframe\nBinary Images:\n");
+    try {
+      for (const extra of [false, true]) {
+        const result = await sampleStartup(11, directory, (_pid: number, path: string) =>
+          writeFile(path, extra ? Buffer.concat([report, Buffer.of(32)]) : report));
+        expect(result).toEqual(extra ? { status: "too-large" } : { status: "sampled", callGraph: "\nframe" });
+      }
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform === "win32")("settles a sample FIFO without waiting for a writer", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "proc-safe-fifo-"));
+    const entry = new URL("../scripts/startup-observation.mjs", import.meta.url).href;
+    try {
+      const script = `
+        import { execFileSync } from "node:child_process";
+        const { sampleStartup } = await import(process.argv[1]);
+        const sample = await sampleStartup(11, process.argv[2], (_pid, path) => execFileSync("mkfifo", [path]));
+        console.log(sample.status);
+      `;
+      const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, entry, directory], {
+        encoding: "utf8", timeout: 5000, killSignal: "SIGKILL",
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe("not-regular");
+      expect(await readdir(directory)).toEqual([]);
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 
   it("omits sample headers, paths and binary-image inventory", () => {

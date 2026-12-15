@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 function errorCode(error) {
@@ -64,15 +64,35 @@ function collectSample(pid, path) {
   });
 }
 
+function readSample(path) {
+  const limit = 1024 * 1024;
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return { status: "not-regular" };
+    if (stat.size > limit) return { status: "too-large" };
+    const buffer = Buffer.allocUnsafe(limit + 1);
+    let length = 0;
+    while (length <= limit) {
+      const count = readSync(fd, buffer, length, buffer.length - length, null);
+      if (count === 0) {
+        const callGraph = formatCallGraph(buffer.toString("utf8", 0, length));
+        return callGraph === null ? { status: "no-call-graph" } : { status: "sampled", callGraph };
+      }
+      length += count;
+    }
+    return { status: "too-large" };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export async function sampleStartup(pid, directory, collect = collectSample) {
   const sampleDirectory = mkdtempSync(join(directory, "startup-sample-"));
   const path = join(sampleDirectory, "sample.txt");
   try {
     await collect(pid, path);
-    if (statSync(path).size > 1048576) return { status: "too-large" };
-    const callGraph = formatCallGraph(readFileSync(path, "utf8"));
-    if (callGraph === null) return { status: "no-call-graph" };
-    return { status: "sampled", callGraph };
+    return readSample(path);
   } finally {
     rmSync(sampleDirectory, { recursive: true, force: true });
   }
