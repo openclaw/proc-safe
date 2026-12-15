@@ -48,8 +48,8 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
   try {
     const requestedKeys = options?.environmentKeys ?? [];
     const keys = Array.isArray(requestedKeys) ? [...new Set<string>(requestedKeys)] : undefined;
-    if (!keys || keys.some(key => typeof key !== "string" || !key || /[=\0]/.test(key))) {
-      throw new ProcSafeError("invalid-argument", "environmentKeys must contain nonempty names without NUL or equals");
+    if (!keys || keys.some(key => typeof key !== "string" || !key || /[=\0\p{Surrogate}]/u.test(key))) {
+      throw new ProcSafeError("invalid-argument", "environmentKeys must contain well-formed nonempty names without NUL or equals");
     }
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
     const query = getNativeBinding()?.readProcessCommand;

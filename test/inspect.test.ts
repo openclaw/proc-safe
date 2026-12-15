@@ -24,7 +24,7 @@ test.each([0, -1, 1.2, NaN, Infinity, 0x1_0000_0000])("inspection rejects invali
   expect(() => readProcessCommand(pid)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
-test.each(["", "a=b", "a\0b"]) ("inspection rejects invalid environment key %j", key => {
+test.each(["", "a=b", "a\0b", "\ud800", "prefix\udfff"]) ("inspection rejects invalid environment key %j", key => {
   expect(() => readProcessCommand(process.pid, { environmentKeys: [key] })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 

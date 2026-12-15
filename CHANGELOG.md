@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject unpaired UTF-16 surrogates in requested environment names so command inspection cannot return a different variable after string conversion.
+
 - Publish the validated systemd peer PID and UID together and close a newly acquired bus when credential inspection fails.
 
 - Check current FreeBSD process visibility when confirming absence, including changes made while a reader is running and base-system MAC policies that conceal process IDs.

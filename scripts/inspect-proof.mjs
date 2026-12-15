@@ -25,6 +25,12 @@ function observe(pid, expected) {
   assert.equal(command.environment.__proto__, "literal");
   assert.equal(Object.hasOwn(command.environment, "PROC_SAFE_PRIVATE"), false);
   assert.equal(Object.hasOwn(command.environment, "PATH"), false);
+  const unicodeKeys = ["PROC_SAFE_\ufffd", "PROC_SAFE_\u{1f642}"];
+  assert.deepEqual(readProcessCommand(pid, { environmentKeys: unicodeKeys }).environment,
+    { [unicodeKeys[0]]: "replacement", [unicodeKeys[1]]: "supplementary" });
+  for (const key of ["PROC_SAFE_\ud800", "PROC_SAFE_\udfff"]) {
+    assert.throws(() => readProcessCommand(pid, { environmentKeys: [key] }), { code: "invalid-argument" });
+  }
   assert.equal(Object.isFrozen(command), true);
   assert.equal(Object.isFrozen(command.argv), true);
   assert.equal(Object.isFrozen(command.environment), true);
@@ -74,7 +80,7 @@ async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
   const launcher = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture${suffix}`, import.meta.url));
   const child = spawn(launcher, [emptyArgv0 ? "--launch-empty-argv0" : "--launch", executable, ...launch, ...args], {
     cwd,
-    env: { ...process.env, PROC_SAFE_VISIBLE: "chosen=é🦞", PROC_SAFE_EMPTY: "", PROC_SAFE_PRIVATE: "must-not-leave-native", "PROC_SAFE_ÄCASE": "ordinal case", ["__proto__"]: "literal" },
+    env: { ...process.env, PROC_SAFE_VISIBLE: "chosen=é🦞", PROC_SAFE_EMPTY: "", "PROC_SAFE_\ufffd": "replacement", "PROC_SAFE_\u{1f642}": "supplementary", PROC_SAFE_PRIVATE: "must-not-leave-native", "PROC_SAFE_ÄCASE": "ordinal case", ["__proto__"]: "literal" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const closed = once(child, "close");

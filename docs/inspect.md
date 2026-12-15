@@ -21,8 +21,8 @@ also frozen. An empty or omitted `environmentKeys` returns an empty record; no e
 value leaves native code unless its key was requested. POSIX matches names exactly.
 Windows uses case-insensitive ordinal comparison and returns keys in the caller's casing;
 requesting multiple casing variants returns each requested spelling. Missing keys are omitted,
-and empty values are preserved. Names must be nonempty and contain neither
-NUL nor `=`. Windows drive-directory pseudo-variables (`=C:`) are excluded by this rule.
+and empty values are preserved. Names must be nonempty, well-formed Unicode strings without NUL or `=`.
+An unpaired UTF-16 surrogate throws `invalid-argument` before the native lookup. Windows drive-directory pseudo-variables (`=C:`) are excluded by this rule.
 No service marker, owner classification, or application policy is implied.
 
 Linux checks the PID namespace of its procfs mount and reads through one retained process directory, so a reused PID cannot
