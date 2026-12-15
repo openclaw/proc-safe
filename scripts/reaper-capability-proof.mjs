@@ -40,6 +40,11 @@ if (!isMainThread) {
         stdio: "pipe", env: { ...process.env, PROC_SAFE_NATIVE: "require" }, timeout: 10000,
       });
     }
+    // Older kernels reject __WALL on waitid while still allowing waitpid collection.
+    const legacy = execFileSync(executable, ["observation-only", process.execPath,
+      fileURLToPath(new URL("./reaper-proof.mjs", import.meta.url))], { encoding: "utf8", timeout: 10000 });
+    assert.deepEqual(JSON.parse(legacy), { platform: "linux", arch: process.arch, contexts: 2,
+      observation: false, scenarios: 3 });
     console.log("reaper capability errors verified on main and Worker");
   } finally {
     rmSync(directory, { recursive: true, force: true });

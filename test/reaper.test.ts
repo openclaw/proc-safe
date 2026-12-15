@@ -45,12 +45,10 @@ test.runIf(process.platform === "linux" && process.env.PROC_SAFE_NATIVE === "req
     // test runner, run this ownership proof with Node rather than claiming Bun support.
     const result = execFileSync(process.versions.bun ? "node" : process.execPath,
       ["scripts/reaper-proof.mjs"], { encoding: "utf8", timeout: 10000 });
-    expect(JSON.parse(result)).toEqual({ platform: "linux", arch: process.arch, contexts: 2, scenarios: 21 });
+    const proof = JSON.parse(result);
+    expect(proof).toEqual({ platform: "linux", arch: process.arch, contexts: 2,
+      observation: childObservationSupported(), scenarios: proof.observation ? 21 : 3 });
   });
-
-test.runIf(process.platform === "linux" && process.env.PROC_SAFE_NATIVE === "require")("reaper reports the kernel wait capability", () => {
-  expect(childObservationSupported()).toBe(true);
-});
 
 test.runIf(process.platform === "linux" && process.env.PROC_SAFE_NATIVE === "require")(
   "reaper distinguishes unsupported wait masks from denied waits on main and Worker", () => {

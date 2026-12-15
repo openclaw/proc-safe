@@ -37,6 +37,14 @@ static int child(void *value) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--probe-observation") == 0) {
+        siginfo_t info = {0};
+        int rc = waitid(P_ALL, 0, &info, WEXITED | WNOWAIT | WNOHANG | __WALL);
+        if (rc == 0 || errno == ECHILD) puts("supported");
+        else if (errno == EINVAL) puts("unsupported");
+        else { perror("waitid capability"); return 11; }
+        return 0;
+    }
     if (argc == 5 && strcmp(argv[1], "--trace") == 0) {
         const pid_t parent = getpid();
         const pid_t pid = fork();

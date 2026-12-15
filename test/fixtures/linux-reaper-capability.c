@@ -21,7 +21,8 @@
 
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
-    int error = strcmp(argv[1], "invalid") == 0 ? EINVAL :
+    int observation_only = strcmp(argv[1], "observation-only") == 0;
+    int error = observation_only || strcmp(argv[1], "invalid") == 0 ? EINVAL :
         strcmp(argv[1], "denied") == 0 ? EACCES : 0;
     if (!error) return 2;
     // Restrict only this exec's explicit __WALL waits; libuv waits remain usable.
@@ -31,7 +32,7 @@ int main(int argc, char **argv) {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_waitid, 3, 0),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_wait4, 0, 4),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_wait4, observation_only ? 4 : 0, 4),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
         BPF_STMT(BPF_JMP | BPF_JA, 1),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[3])),
