@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep filesystem launcher failures at exit status 126 when stderr is full or its pipe reader has closed.
+
 - Preserve Linux missing-process results when mount names contain non-UTF-8 bytes.
 
 - Reject bind-mounted process data that could substitute another process's command or stat record on Linux. Confirm absence even when a mount refers to a reaped process.

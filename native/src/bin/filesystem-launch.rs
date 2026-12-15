@@ -5,6 +5,19 @@
 #[path = "../filesystem_launch.rs"]
 mod filesystem_launch;
 
+fn report(error: &std::io::Error) {
+    use std::io::Write;
+    // A failed execve can return with SIGPIPE reset for the intended target.
+    #[cfg(target_os = "linux")]
+    if unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) } == libc::SIG_ERR {
+        return;
+    }
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "proc-safe filesystem launch: {error}"
+    );
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     let result = filesystem_launch::run();
@@ -15,7 +28,7 @@ fn main() {
     ));
 
     if let Err(error) = result {
-        eprintln!("proc-safe filesystem launch: {error}");
+        report(&error);
         std::process::exit(126);
     }
 }
