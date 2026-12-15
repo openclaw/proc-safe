@@ -104,6 +104,17 @@ fn boot_epoch_lower(before: (i128, i128), after: (i128, i128), hz: i128) -> Resu
     Ok(lower)
 }
 
+fn group_exited(state: &str, threads: Option<&str>) -> Result<bool> {
+    let count = threads
+        .and_then(|v| v.parse::<u32>().ok())
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs thread count"))?;
+    if count == 0 {
+        // Procfs can lose the signal-handler lock while a task is being reaped.
+        return Err(failure("incomplete", "procfs thread count unavailable"));
+    }
+    Ok(count == 1 && matches!(state, "Z" | "X" | "x"))
+}
+
 pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     let permissive = visibility_permissive();
     let before = boot_epoch_bounds()?;
@@ -173,25 +184,41 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
         .filter(|value| value.len() == 1)
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs process state"))?;
     // The leader can remain a zombie while another thread still runs.
-    let threads: u32 = fields
-        .get(17)
-        .and_then(|v| v.parse().ok())
-        .filter(|&count| count > 0)
-        .ok_or_else(|| failure("layout-mismatch", "invalid procfs thread count"))?;
     identity(
         pid,
         parent,
         micros,
         1_000_000.0 / hz as f64,
         Some(since_boot),
-        threads == 1 && matches!(*state, "Z" | "X" | "x"),
+        group_exited(state, fields.get(17).copied())?,
     )
     .map(Some)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{boot_epoch_lower, clock_sample_bounds};
+    use super::{boot_epoch_lower, clock_sample_bounds, group_exited};
+
+    #[test]
+    fn classifies_group_exit_and_teardown_observations() {
+        assert!(group_exited("Z", Some("1")).unwrap());
+        assert!(!group_exited("Z", Some("2")).unwrap());
+        assert!(!group_exited("R", Some("1")).unwrap());
+        assert!(
+            group_exited("Z", Some("0"))
+                .unwrap_err()
+                .reason
+                .starts_with("incomplete:")
+        );
+        for invalid in [None, Some("bad"), Some("-1")] {
+            assert!(
+                group_exited("Z", invalid)
+                    .unwrap_err()
+                    .reason
+                    .starts_with("layout-mismatch:")
+            );
+        }
+    }
 
     #[test]
     fn intersects_tight_clock_brackets() {

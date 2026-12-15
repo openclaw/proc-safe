@@ -66,7 +66,7 @@ estimates epoch time with less than two ticks plus one microsecond of uncertaint
 to the current wall clock. `/proc/stat`'s integer-second `btime` is not used: its truncation
 adds to start-tick truncation and can exceed a whole second. `startTimeSinceBootMicros`
 comes directly from start ticks and is preferred for PID-reuse comparisons. Both birth and
-`CLOCK_BOOTTIME` include suspend time. Zombie/dead states set `exited`. A concealed
+`CLOCK_BOOTTIME` include suspend time. Zombie/dead states set `exited` once only the leader remains. A zero thread count during teardown throws `incomplete`. A concealed
 procfs entry is not absence unless kill(pid, 0) proves ESRCH.
 
 FreeBSD reads `kern.proc.pid` using libc's kinfo_proc layout, requiring 1088 bytes,
