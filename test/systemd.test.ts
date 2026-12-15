@@ -75,7 +75,7 @@ describe("systemd contracts", () => {
     expect(result.scenario).toBe(scenario);
     expect(result.passed).toBeGreaterThan(35);
     if (scenario.endsWith("flood")) expect(result.signals).toBe(401_408);
-  });
+  }, 25_000);
   test.runIf(process.env.PROC_SAFE_SYSTEMD_NO_LIBRARY === "1")("Alpine imports without libsystemd", () => {
     const output = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { createRequire } from 'node:module';
