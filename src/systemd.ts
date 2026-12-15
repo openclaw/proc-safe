@@ -50,6 +50,12 @@ function text(value: string, name: string): string {
   if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
   return value;
 }
+function peerCredential(value: number | undefined, min: number, max: number): number {
+  if (value === undefined || !Number.isInteger(value) || value < min || value > max) {
+    throw new ProcSafeError("layout-mismatch", "native systemd peer credentials are incomplete");
+  }
+  return value;
+}
 function validateTimeout(value: SystemdConnectOptions): number {
   const timeoutMs = value?.timeoutMs;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
@@ -92,16 +98,19 @@ export class SystemdBus implements AsyncDisposable {
     if (!connect) throw new ProcSafeError("helper-unavailable", "native systemd support is unavailable");
     try {
       const native = await connect(mode, address, timeoutMs);
-      const bus = new SystemdBus(constructorKey, native);
-      if (mode === "private" || mode === "user") {
-        if (!Number.isInteger(native.peerPid) || native.peerPid! <= 0 || !Number.isInteger(native.peerUid) || native.peerUid! < 0 || native.peerUid! >= 0xffffffff) {
-          await native.close();
-          throw new ProcSafeError("layout-mismatch", "native systemd peer credentials are incomplete");
+      try {
+        const bus = new SystemdBus(constructorKey, native);
+        if (mode === "private" || mode === "user") {
+          const pid = peerCredential(native.peerPid, 1, 0x7fffffff);
+          const uid = peerCredential(native.peerUid, 0, 0xfffffffe);
+          Object.defineProperty(bus, "peer", { value: Object.freeze({ pid, uid }), enumerable: true });
         }
-        Object.defineProperty(bus, "peer", { value: Object.freeze({ pid: native.peerPid, uid: native.peerUid }), enumerable: true });
+        Object.freeze(bus);
+        return bus;
+      } catch (error) {
+        await native.close();
+        throw error;
       }
-      Object.freeze(bus);
-      return bus;
     } catch (error) { throw fromNativeError(error); }
   }
 
