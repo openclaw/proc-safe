@@ -7,7 +7,7 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, GetLastError, LocalFree},
+    Foundation::{ERROR_ACCESS_DENIED, GetLastError, LocalFree},
     Security::{
         Authorization::ConvertSidToStringSidW, GetTokenInformation, IsValidSid,
         TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY, TokenAppContainerSid, TokenIsAppContainer,
@@ -59,29 +59,15 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
         return Ok(None);
     }
 
-    let mut length = 0;
-    if unsafe {
-        GetTokenInformation(
-            token.as_raw_handle(),
-            TokenAppContainerSid,
-            null_mut(),
-            0,
-            &mut length,
-        )
-    } != 0
-        || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER
-    {
-        return Err(win_error("GetTokenInformation(TokenAppContainerSid) size"));
-    }
-    if (length as usize) < size_of::<TOKEN_APPCONTAINER_INFORMATION>() || length > 65536 {
-        return Err(failure(
-            "layout-mismatch",
-            "invalid AppContainer token size",
-        ));
-    }
+    let capacity = crate::windows_sid::information_size(
+        token.as_raw_handle(),
+        TokenAppContainerSid,
+        size_of::<TOKEN_APPCONTAINER_INFORMATION>(),
+        "TokenAppContainerSid",
+    )?;
     // Word alignment covers the pointer in TOKEN_APPCONTAINER_INFORMATION.
-    let mut storage = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
-    let capacity = length;
+    let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
+    let mut length = 0;
     if unsafe {
         GetTokenInformation(
             token.as_raw_handle(),

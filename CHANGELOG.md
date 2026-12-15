@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `layout-mismatch` when a Windows AppContainer SID size query unexpectedly succeeds without a buffer.
+
 - Inspect and publish the same digest-checked copy of each release archive, even if the original changes during registry verification.
 
 - Validate Windows job stdin writes against the Buffer’s actual byte length, including when a caller shadows its length properties.

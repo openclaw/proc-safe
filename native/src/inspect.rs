@@ -311,8 +311,8 @@ mod windows {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER,
-            GetLastError, HANDLE, LocalFree,
+            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, GetLastError, HANDLE,
+            LocalFree,
         },
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{EqualSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser},
@@ -642,17 +642,13 @@ mod windows {
             return Err(win_error("OpenProcessToken"));
         }
         let token = OwnedHandle(token);
+        let capacity = crate::windows_sid::information_size(
+            token.0,
+            TokenUser,
+            size_of::<TOKEN_USER>(),
+            "TokenUser",
+        )?;
         let mut length = 0;
-        if unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &mut length) }
-            != 0
-            || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER
-        {
-            return Err(win_error("GetTokenInformation size"));
-        }
-        if (length as usize) < size_of::<TOKEN_USER>() || length > 65536 {
-            return Err(failure("layout-mismatch", "invalid token information size"));
-        }
-        let capacity = length;
         let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
         if unsafe {
             GetTokenInformation(
