@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return `null` for FreeBSD identity and ancestry queries on a confirmed live thread ID.
+
 - Report `timeout` for positive systemd deadlines that round to zero nanoseconds.
 
 - Reject malformed Unicode paths and arguments and invalid argument counts before launching a Windows test-support child.

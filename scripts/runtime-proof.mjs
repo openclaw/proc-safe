@@ -57,6 +57,7 @@ try {
   child.kill();
   await closed;
 }
+if (process.platform === "freebsd") await import("./freebsd-thread-id-proof.mjs");
 if (process.platform === "linux") {
   await import("./linux-thread-id-proof.mjs");
   const dir = mkdtempSync(join(tmpdir(), "proc-safe-name-"));

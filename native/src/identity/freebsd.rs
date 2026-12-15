@@ -114,6 +114,33 @@ fn missing(pid: u32) -> Result<Option<ProcessIdentity>> {
     Ok(None)
 }
 
+fn mismatched_pid(pid: i32) -> Result<Option<ProcessIdentity>> {
+    // KERN_PROC_PID also accepts thread IDs and returns their owning process.
+    // RTP_LOOKUP identifies a live thread without relying on a tunable PID limit.
+    let mut priority: libc::rtprio = unsafe { zeroed() };
+    if unsafe { libc::rtprio_thread(libc::RTP_LOOKUP, pid, &mut priority) } == 0 {
+        return Ok(None);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::ESRCH) {
+        return Err(io(error));
+    }
+    if unsafe { libc::kill(pid, 0) } == 0 {
+        return Err(failure(
+            "layout-mismatch",
+            "FreeBSD kinfo_proc has the wrong PID",
+        ));
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::ESRCH) {
+        return Err(io(error));
+    }
+    Err(failure(
+        "incomplete",
+        "FreeBSD thread identity could not be confirmed",
+    ))
+}
+
 pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     let size = size_of::<libc::kinfo_proc>();
     if size != 1088 || size_of::<libc::timeval>() != 16 || !cfg!(target_endian = "little") {
@@ -162,13 +189,16 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     if length != size
         || info.ki_structsize as usize != size
         || info.ki_layout != 0
-        || info.ki_pid != pid as i32
+        || info.ki_pid < 0
         || info.ki_ppid < 0
     {
         return Err(failure(
             "layout-mismatch",
             "invalid FreeBSD kinfo_proc identity",
         ));
+    }
+    if info.ki_pid != pid as i32 {
+        return mismatched_pid(pid as i32);
     }
     let start = timeval_micros(&info.ki_start)?;
     let since_boot = start

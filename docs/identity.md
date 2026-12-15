@@ -37,7 +37,7 @@ instead of assuming an array reached the root or catching parent read errors.
 
 ## Visibility and identity
 
-`null` proves absence only in a permissive process view. After a missing FreeBSD record, the reader checks the three
+`null` proves absence only in a permissive process view. A confirmed FreeBSD thread ID also returns `null` for identity and ancestry because thread and process IDs occupy disjoint ranges. After a missing FreeBSD record, the reader checks the three
 `security.bsd.see_*` settings and `security.jail.jailed` before and after a signal-zero absence probe. It also checks the FreeBSD base-system MAC policies that can hide a PID (seeotheruids, Biba, LOMAC, MLS and partition). An enabled policy makes missing records ambiguous. Absence assumes third-party kernel extensions preserve these visibility semantics. Linux checks
 the `hidepid` options of the `/proc` mount actually used. If that view can hide a
 process, a missing-record result throws `ProcSafeError` with `code: "access-denied"`
