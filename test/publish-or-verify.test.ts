@@ -1,7 +1,7 @@
-import * as npmCli from "../scripts/npm-cli.mjs";
+import * as archive from "../scripts/inspect-release-archive.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,19 +46,19 @@ describe("publish-or-verify", () => {
     const artifact = await releaseArtifact();
     await writeFile(join(artifact.directory, artifact.filename), "repacked bytes");
 
-    expect(() => loadReleaseArtifact("@openclaw/proc-safe", artifact.directory)).toThrow(
+    await expect(loadReleaseArtifact("@openclaw/proc-safe", artifact.directory)).rejects.toThrow(
       "artifact bytes do not match release manifest",
     );
   });
 
   it("rejects artifact size mismatches and paths escaping the artifact directory", async () => {
     const wrongSize = await releaseArtifact({ size: 1 });
-    expect(() => loadReleaseArtifact("@openclaw/proc-safe", wrongSize.directory)).toThrow(
+    await expect(loadReleaseArtifact("@openclaw/proc-safe", wrongSize.directory)).rejects.toThrow(
       "artifact size does not match release manifest",
     );
 
     const escaped = await releaseArtifact({ filename: "../outside.tgz" });
-    expect(() => loadReleaseArtifact("@openclaw/proc-safe", escaped.directory)).toThrow(
+    await expect(loadReleaseArtifact("@openclaw/proc-safe", escaped.directory)).rejects.toThrow(
       "release artifact escapes artifacts directory",
     );
   });
@@ -76,24 +76,23 @@ describe("publish-or-verify", () => {
   it("stops a stalled offline archive check before registry access", async () => {
     const artifact = await releaseArtifact();
     const stalledCli = join(artifact.directory, "npm-cli.js");
+    const fixture = join(artifact.directory, "node_modules/pacote");
     const marker = join(artifact.directory, "inspection-started");
-    await writeFile(stalledCli, [
-      "process.on('SIGTERM', () => {});",
-      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, process.argv[2]);`,
-      "setTimeout(() => process.exit(91), 5000);",
-    ].join("\n"));
+    await mkdir(fixture, { recursive: true });
+    await writeFile(stalledCli, "");
+    await writeFile(join(fixture, "index.js"),
+      `exports.manifest = () => { require("node:fs").writeFileSync(${JSON.stringify(marker)}, "inspect");
+        setInterval(() => {}, 1000); return new Promise(() => {}); };`);
+    vi.stubEnv("npm_execpath", stalledCli);
+    const inspect = archive.inspectReleaseArchive;
+    const inspection = vi.spyOn(archive, "inspectReleaseArchive").mockImplementationOnce((path, cache, integrity) =>
+      inspect(path, cache, integrity, 1500));
     const verifyPackage = vi.fn();
     const spawnNpm = vi.fn();
-    const runNpm = npmCli.runNpm;
-    const inspection = vi.spyOn(npmCli, "runNpm").mockImplementationOnce((args, options) => {
-      expect(options).toMatchObject({ timeout: 120_000, killSignal: "SIGKILL" });
-      return runNpm(args, { ...options, timeout: 1500 });
-    });
     try {
-      vi.stubEnv("npm_execpath", stalledCli);
       await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
         verifyPackage, spawnNpm })).rejects.toMatchObject({ code: "ETIMEDOUT" });
-      expect(await readFile(marker, "utf8")).toBe("pack");
+      expect(await readFile(marker, "utf8")).toBe("inspect");
       expect(inspection).toHaveBeenCalledOnce();
       expect(verifyPackage).not.toHaveBeenCalled();
       expect(spawnNpm).not.toHaveBeenCalled();

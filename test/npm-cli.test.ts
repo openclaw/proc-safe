@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
+import { releaseArchive } from "./fixtures/release-archive.js";
 
 test("npm runs through the selected Node even when PATH points at another runtime", () => {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-npm-path-"));
@@ -25,6 +26,30 @@ test("npm runs through the selected Node even when PATH points at another runtim
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a Bun caller inspects archives with npm from the separate Node installation", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-archive-npm-"));
+  try {
+    const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim();
+    if (process.platform !== "win32") symlinkSync(node, join(directory, "node"));
+    const artifact = await releaseArchive(directory, "fixture-package", "1.2.3");
+    const inspector = new URL("../scripts/inspect-release-archive.mjs", import.meta.url).href;
+    const runner = join(directory, "inspect.mjs");
+    writeFileSync(runner, `
+      import { inspectReleaseArchive } from ${JSON.stringify(inspector)};
+      Object.defineProperty(process.versions, "bun", { value: "fixture" });
+      Object.defineProperty(process, "execPath", { value: process.argv[2] });
+      console.log(JSON.stringify(await inspectReleaseArchive(...process.argv.slice(3))));
+    `);
+    const result = execFileSync(node, [runner, join(directory, "bun.exe"), join(directory, artifact.filename),
+      join(directory, "cache"), artifact.integrity], {
+      env: { ...process.env, PATH: process.platform === "win32" ? dirname(node) : directory,
+        npm_execpath: join(directory, "pnpm.cjs") },
+      encoding: "utf8", timeout: 15_000,
+    });
+    expect(JSON.parse(result)).toEqual({ name: artifact.name, version: artifact.version });
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("a Bun caller launched by pnpm runs the npm CLI from the Node installation", () => {

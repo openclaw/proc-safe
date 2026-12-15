@@ -2,7 +2,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-export function resolveNpmCli(node = process.execPath) {
+function selectedNode() {
+  return process.versions.bun
+    ? execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim()
+    : process.execPath;
+}
+
+export function resolveNpmCli(node = selectedNode()) {
   const candidates = [
     process.env.npm_execpath,
     join(dirname(node), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
@@ -31,8 +37,6 @@ export function resolveNpmCli(node = process.execPath) {
 }
 
 export function runNpm(args, options = {}) {
-  const node = process.versions.bun
-    ? execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim()
-    : process.execPath;
+  const node = selectedNode();
   return execFileSync(node, [resolveNpmCli(node), ...args], options);
 }

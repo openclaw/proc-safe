@@ -23,7 +23,7 @@ export async function publishReleasePackages({
   if (platformPackages.length !== expected.size || platformPackages.some(entry => !expected.delete(entry.name)) || expected.size) {
     throw new Error("release manifest must contain each of the ten platform packages exactly once");
   }
-  for (const artifact of manifest) loadReleaseArtifact(artifact.name, directory);
+  for (const artifact of manifest) await loadReleaseArtifact(artifact.name, directory);
   await mapReleasePairs(platformPackages, artifact => publish({ packageName: artifact.name, artifactsDir: directory }));
   await publish({ packageName: rootPackages[0].name, artifactsDir: directory });
 }

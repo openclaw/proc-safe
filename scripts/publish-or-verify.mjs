@@ -3,8 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { runNpm } from "./npm-cli.mjs";
-import { normalizePackResult } from "./npm-pack-result.mjs";
+import { inspectReleaseArchive } from "./inspect-release-archive.mjs";
 import {
   REGISTRY_RETRY_DELAYS_MS,
   sha512Integrity,
@@ -13,7 +12,7 @@ import {
 
 export { REGISTRY_RETRY_DELAYS_MS };
 
-function prepareArchive(packageName, artifactsDirectory) {
+async function prepareArchive(packageName, artifactsDirectory) {
   const artifactsDir = resolve(artifactsDirectory);
   const manifest = JSON.parse(readFileSync(join(artifactsDir, "manifest.json"), "utf8"));
   if (!Array.isArray(manifest)) throw new Error("release manifest must be an array");
@@ -49,11 +48,9 @@ function prepareArchive(packageName, artifactsDirectory) {
   }
   try {
     writeFileSync(staged, bytes, { flag: "wx", mode: 0o600 });
-    const description = runNpm(
-      ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", staged],
-      { encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" },
-    );
-    normalizePackResult(JSON.parse(description), packageName, artifact.version);
+    const identity = await inspectReleaseArchive(staged, join(directory, "cache"), integrity);
+    if (identity.name !== packageName) throw new Error(`archive must describe package ${packageName}`);
+    if (identity.version !== artifact.version) throw new Error(`archive for ${packageName} must describe version ${artifact.version}`);
     return { artifact: { ...artifact, path: artifactPath, integrity }, staged, cleanup };
   } catch (error) {
     cleanup();
@@ -61,8 +58,8 @@ function prepareArchive(packageName, artifactsDirectory) {
   }
 }
 
-export function loadReleaseArtifact(packageName, artifactsDirectory) {
-  const { artifact, cleanup } = prepareArchive(packageName, artifactsDirectory);
+export async function loadReleaseArtifact(packageName, artifactsDirectory) {
+  const { artifact, cleanup } = await prepareArchive(packageName, artifactsDirectory);
   cleanup();
   return artifact;
 }
@@ -79,7 +76,7 @@ export async function publishOrVerify({
   log = console.log,
 }) {
   if (!packageName) throw new Error("--package is required");
-  const { artifact, staged, cleanup } = prepareArchive(packageName, artifactsDir);
+  const { artifact, staged, cleanup } = await prepareArchive(packageName, artifactsDir);
   const spec = `${artifact.name}@${artifact.version}`;
   let publishResult;
   try {
