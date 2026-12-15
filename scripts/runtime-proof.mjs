@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
+import { readWorkerResult } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { readProcessIdentity, readProcessAncestry, isSupported } from "../dist/identity.js";
 import * as darwin from "../dist/darwin.js";
@@ -93,8 +94,7 @@ if (process.platform !== "win32") await proveZombie();
 else await proveRetainedExit();
 
 const worker = new Worker(new URL("./worker-proof.mjs", import.meta.url));
-const workerExit = once(worker, "exit");
-const [result] = await once(worker, "message");
+const result = await readWorkerResult(worker);
 assertSameIdentity(result.identity, self);
 assert.equal(result.ancestryChecks, 6);
 if (process.platform === "darwin") {
@@ -106,7 +106,6 @@ if (process.platform === "darwin") {
   assert.equal(darwin.isSupported(), false);
   assert.throws(() => darwin.readProcessCoalition(process.pid), e => e.code === "unsupported-platform");
 }
-assert.deepEqual(await workerExit, [0]);
 if (process.platform === "linux") {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-epoch-"));
   try {
@@ -114,10 +113,8 @@ if (process.platform === "linux") {
     execFileSync("cc", [new URL("../test/fixtures/linux-epoch.c", import.meta.url).pathname, "-o", executable]);
     await proveLinuxEpoch(executable);
     const epochWorker = new Worker(new URL("./worker-proof.mjs", import.meta.url), { workerData: { epochExecutable: executable } });
-    const exited = once(epochWorker, "exit");
-    const [proof] = await once(epochWorker, "message");
+    const proof = await readWorkerResult(epochWorker);
     assert.equal(proof.epochSamples, 32);
-    assert.deepEqual(await exited, [0]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

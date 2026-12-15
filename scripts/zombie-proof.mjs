@@ -7,15 +7,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
+import { readWorkerResult } from "./worker-result.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertSameIdentity, readAfterClose } from "./identity-proof-assertions.mjs";
 import { readProcessIdentity } from "../dist/identity.js";
 
 async function workerIdentity(pid) {
   const worker = new Worker(new URL("./worker-proof.mjs", import.meta.url), { workerData: { pid } });
-  const exit = once(worker, "exit");
-  const [observation] = await once(worker, "message");
-  assert.deepEqual(await exit, [0]);
+  const observation = await readWorkerResult(worker);
   return observation.identity;
 }
 

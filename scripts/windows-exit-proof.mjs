@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { readWorkerResult } from "./worker-result.mjs";
 import { hostNativeTarget } from "./native-targets.mjs";
 import { readProcessIdentity } from "../dist/identity.js";
 import { PinnedProcess } from "../dist/windows-job.js";
@@ -31,10 +32,8 @@ export async function proveRetainedExit() {
     assert.equal(retained.pid, alive.pid);
     assert.equal(retained.startTimeMicros, alive.startTimeMicros);
     const worker = new Worker(new URL("./worker-proof.mjs", import.meta.url), { workerData: { pid } });
-    const workerExit = once(worker, "exit");
-    const [observation] = await once(worker, "message");
+    const observation = await readWorkerResult(worker);
     assert.deepEqual(observation.identity, retained);
-    assert.deepEqual(await workerExit, [0]);
   } finally {
     owner?.close();
     helper.stdin.end("release\n");
