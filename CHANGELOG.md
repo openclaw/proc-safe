@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sort Windows job environment entries by variable name, including names that are prefixes of others.
 - Capture Windows process pin expectations once so the verified image and birth time reach the native open.
 - Reject sparse command-inspection environment key lists with `invalid-argument` before native access.
 - Resolve the selected Node installation’s npm symlink in package checks when another npm appears first on PATH.

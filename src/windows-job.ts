@@ -84,17 +84,18 @@ export class WindowsJob implements Disposable {
     if (options.cwd !== undefined) text(options.cwd, "cwd");
     let environment: string[] | undefined;
     if (options.env !== undefined) {
-      const seen = new Set<string>();
-      environment = Object.entries(options.env).map(([name, value]) => {
+      const entries = new Map<string, string>();
+      for (const [name, value] of Object.entries(options.env)) {
         text(name, "environment name");
         text(value, "environment value", true);
         const folded = name.toUpperCase();
-        if (name.includes("=") || seen.has(folded)) {
+        if (name.includes("=") || entries.has(folded)) {
           throw new ProcSafeError("invalid-argument", "environment names must be unique ignoring case and contain no equals sign");
         }
-        seen.add(folded);
-        return `${name}=${value}`;
-      }).sort((a, b) => a.toUpperCase() < b.toUpperCase() ? -1 : a.toUpperCase() > b.toUpperCase() ? 1 : 0);
+        entries.set(folded, `${name}=${value}`);
+      }
+      environment = [...entries].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+        .map(([, entry]) => entry);
     }
     return createChild(call(() => job.spawn(options.executable, options.commandLine, options.cwd, environment, options.stdin === "pipe")));
   }

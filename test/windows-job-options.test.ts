@@ -1,10 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const { openPinnedProcess } = vi.hoisted(() => ({ openPinnedProcess: vi.fn(() => null) }));
+const { openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
+  openPinnedProcess: vi.fn(() => null),
+  spawnJobChild: vi.fn(() => ({})),
+}));
 vi.mock("../src/native.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/native.js")>(),
   getNativeBinding: () => ({
-    createWindowsJob: vi.fn(), openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
+    createWindowsJob: () => ({ spawn: spawnJobChild }), openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
   }),
 }));
 import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
@@ -36,4 +39,13 @@ test("pins forward each validated identity expectation exactly once", () => {
   expect(openPinnedProcess).toHaveBeenCalledWith(21, "expected.exe", 123, "observe");
   expect(image).toHaveBeenCalledTimes(1);
   expect(birth).toHaveBeenCalledTimes(1);
+});
+
+test("Windows job environment blocks order entries by name", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  WindowsJob.create().spawn({ executable: "app.exe", commandLine: "app.exe", env: {
+    A1: "first", a: "includes=equals", A0: "last",
+  } });
+  expect(spawnJobChild).toHaveBeenCalledWith("app.exe", "app.exe", undefined,
+    ["a=includes=equals", "A0=last", "A1=first"], false);
 });
