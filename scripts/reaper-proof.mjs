@@ -174,8 +174,33 @@ async function proveAll({ fixture, wallPid, wallFifo, collection }) {
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
 
+function proveTraceStop(pid, selection) {
+  assert.deepEqual(inspectChildWaitState(pid), { kind: "running" });
+  assert.throws(() => inspectChildWaitState(), { code: "incomplete" });
+  // The stop remains pending until a consuming wait observes it.
+  const consume = selection === "all" ? () => collectOwnedChildExit("all-owned")
+    : selection === "reap" ? () => reapChild(pid) : () => collectOwnedChildExit(pid);
+  assert.throws(consume, { code: "incomplete" });
+  assert.deepEqual(collectOwnedChildExit(pid), { kind: "running" });
+}
+
 if (!isMainThread) {
-  parentPort.postMessage(await proveAll(workerData));
+  if (workerData.tracePid) proveTraceStop(workerData.tracePid, workerData.selection);
+  else parentPort.postMessage(await proveAll(workerData));
+} else if (process.argv[2]?.startsWith("trace-")) {
+  const [, context, selection] = process.argv[2].split("-");
+  const pid = Number(process.argv[3]);
+  assert.ok(Number.isSafeInteger(pid) && pid > 1);
+  try {
+    if (context === "worker") {
+      const worker = new Worker(new URL(import.meta.url), { workerData: { tracePid: pid, selection } });
+      assert.deepEqual(await once(worker, "exit"), [0]);
+    } else proveTraceStop(pid, selection);
+  } finally {
+    process.kill(pid, "SIGKILL");
+    waitExited(pid);
+    assert.equal(reapChild(pid).signal, "SIGKILL");
+  }
 } else if (contexts.includes(process.argv[2])) {
   const input = { fixture: process.argv[3], wallPid: Number(process.argv[4]), wallFifo: process.argv[5], collection: process.argv[2].endsWith("-collect") };
   if (process.argv[2].startsWith("owner")) console.log(JSON.stringify(await proveAll(input)));
@@ -202,6 +227,12 @@ if (!isMainThread) {
       { encoding: "utf8", timeout: 10000 });
       assert.deepEqual(JSON.parse(result), { scenarios: context.endsWith("-collect") ? 1 : 5 });
     }
-    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 12 }));
+    for (const context of ["main", "worker"]) {
+      for (const selection of ["pid", "all", "reap"]) {
+        execFileSync(fixture, ["--trace", process.execPath, fileURLToPath(new URL(import.meta.url)),
+          `trace-${context}-${selection}`], { timeout: 5000 });
+      }
+    }
+    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, contexts: 2, scenarios: 18 }));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

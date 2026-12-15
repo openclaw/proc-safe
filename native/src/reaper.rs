@@ -95,6 +95,17 @@ fn observe(pid: Option<i32>) -> Result<Observation> {
     }
     match info.si_code {
         libc::CLD_EXITED | libc::CLD_KILLED | libc::CLD_DUMPED => {}
+        libc::CLD_TRAPPED | libc::CLD_STOPPED | libc::CLD_CONTINUED => {
+            // A non-exit event for one PID says nothing about other children's exits.
+            return if pid.is_some() {
+                Ok(Observation::Running)
+            } else {
+                Err(failure(
+                    "incomplete",
+                    "child wait returned a non-exit event",
+                ))
+            };
+        }
         _ => return Err(failure("layout-mismatch", "unexpected child wait state")),
     }
     Ok(Observation::Exited { pid: observed })
@@ -200,6 +211,12 @@ fn collect_exit(pid: Option<i32>) -> Result<Collected> {
     }
     if pid.is_some_and(|pid| pid != result) {
         return Err(failure("layout-mismatch", "unexpected reaped PID"));
+    }
+    if libc::WIFSTOPPED(status) || libc::WIFCONTINUED(status) {
+        return Err(failure(
+            "incomplete",
+            "child wait consumed a non-exit event",
+        ));
     }
     if !libc::WIFEXITED(status) && !libc::WIFSIGNALED(status) {
         return Err(failure("layout-mismatch", "unexpected child wait status"));

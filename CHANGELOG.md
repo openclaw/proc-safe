@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Distinguish Linux traced-child stop notifications from malformed wait results and report when a consuming wait removed one.
 - Preserve queued systemd replies and owner-disconnect errors when a receiver resumes at its deadline.
 - Report a standard D-Bus `TimedOut` reply as `timeout` and preserve its remote error name.
 - Honor the validated ancestry stop PID when options are supplied through a getter.

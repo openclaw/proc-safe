@@ -42,6 +42,13 @@ Its frozen result is:
   This includes children that are stopped or otherwise not executing.
 - `{ kind: 'exited', pid }`: an exited child whose status is still retained.
 
+Linux can report a traced child's stop even to an exit-only wait. For that PID,
+inspection returns `running` and leaves the stop pending. When inspecting all children,
+a non-exit notification yields `incomplete` because another child may have exited.
+A consuming wait (`reapChild` or `collectOwnedChildExit`) reports `incomplete` if
+it consumed a non-exit notification. A debugger that needs the notification must
+retain wait ownership of the tracee.
+
 An inspection is an observation, not a retained handle. Keep ownership coordinated:
 another thread or library can otherwise reap between inspection and a following
 signal or reap. In particular, **never pass a libuv-owned child to `reapChild`**.

@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+#include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -32,6 +34,28 @@ static int child(void *value) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 5 && strcmp(argv[1], "--trace") == 0) {
+        const pid_t parent = getpid();
+        const pid_t pid = fork();
+        if (pid < 0) return 9;
+        if (pid == 0) {
+            if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent ||
+                ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0) _exit(94);
+            raise(SIGSTOP);
+            _exit(42);
+        }
+        siginfo_t info = {0};
+        if (waitid(P_PID, pid, &info, WEXITED | WSTOPPED | WNOWAIT) == 0 &&
+            info.si_pid == pid && info.si_code == CLD_TRAPPED) {
+            char number[32];
+            snprintf(number, sizeof(number), "%d", pid);
+            execl(argv[2], argv[2], argv[3], argv[4], number, (char *)NULL);
+        }
+        // waitid used WNOWAIT, so this child still belongs to us.
+        kill(pid, SIGKILL);
+        waitpid(pid, NULL, __WALL);
+        return 10;
+    }
     int launch = argc == 7 && strcmp(argv[1], "--launch") == 0;
     if (!launch && argc != 3) return 2;
     const char *fifo = launch ? argv[2] : argv[1];
