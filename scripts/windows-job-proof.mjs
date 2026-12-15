@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertLifetimeOpenDenied } from "./windows-pin-proof-assertions.mjs";
 import { installPinTestBinding } from "./windows-pin-test-binding.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { spawn, execFileSync } from "node:child_process";
@@ -527,7 +528,7 @@ async function deniedAccess() {
     assert.equal(observer.access, "observe");
     assert.equal(observer.identity.exited, false);
     assert.ok(observer.imagePath.endsWith("proc-safe-job-fixture.exe"));
-    assert.throws(() => openPinWithoutDebug(target.pid, "lifetime-owner"), e => e instanceof ProcSafeError && e.code === "access-denied");
+    assertLifetimeOpenDenied(openPinWithoutDebug, target.pid, ProcSafeError);
     // A second helper call must work after the error path reverted impersonation.
     const again = openPinWithoutDebug(target.pid, "observe");
     assert.ok(again);
