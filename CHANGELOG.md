@@ -10,7 +10,7 @@
 
 - Reject Windows package binaries whose import tables or DLL names have ambiguous address mappings.
 
-- Preserve the original cause as `operation-failed` when an ancestry, page-residency, filesystem launch, Windows process spawn, job creation or job spawn option throws, before the native operation.
+- Preserve the original cause as `operation-failed` when an ancestry, page-residency, filesystem launch, Windows process spawn, raw test spawn, job creation or job spawn option throws, before the native operation.
 
 - Reject missing or aliased handles in Windows job output pipe records and release each acquired endpoint.
 

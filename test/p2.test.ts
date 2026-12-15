@@ -58,3 +58,22 @@ test.runIf(process.env.PROC_SAFE_NATIVE === "require")("real diagnostics and fix
   const result = execFileSync(process.execPath, ["scripts/p2-proof.mjs"], { encoding: "utf8", timeout: 10000 });
   expect(JSON.parse(result)).toMatchObject({ platform: process.platform, arch: process.arch, passed: process.platform === "linux" ? 6 : process.platform === "win32" ? 4 : 2 });
 });
+
+test("raw spawn preserves throwing option and argument reads before native access", () => {
+  const cause = new Error("fixture getter");
+  const fail = (): never => { throw cause; };
+  const badArray = Proxy.revocable([], {});
+  badArray.revoke();
+  const options = [
+    { get executable(): string { return fail(); } },
+    { executable: "fixture", get args(): string[] { return fail(); } },
+    { executable: "fixture", get cwd(): string { return fail(); } },
+    { executable: "fixture", args: new Proxy(["arg"], { get(a, k, r) { return k === "length" ? fail() : Reflect.get(a,k,r); } }) },
+    { executable: "fixture", args: new Proxy(["arg"], { get(a, k, r) { return k === "0" ? fail() : Reflect.get(a,k,r); } }) },
+  ];
+  for (const input of options) {
+    expect(() => spawnRawWithoutConsole(input)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  }
+  expect(() => spawnRawWithoutConsole({ executable: "fixture", args: badArray.proxy }))
+    .toThrow(expect.objectContaining({ code: "operation-failed", cause: expect.any(TypeError) }));
+});
