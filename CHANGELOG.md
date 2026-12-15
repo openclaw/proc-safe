@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report exceptions from command and census option getters as `operation-failed`, preserving the original cause.
+
 - Report `layout-mismatch` if Windows returns an unexpected nonzero memory-region record size while inspecting selected environment variables.
 
 - Keep Windows WOW64 command and environment reads inside the target’s 32-bit address space, including when a string or memory region straddles the boundary.

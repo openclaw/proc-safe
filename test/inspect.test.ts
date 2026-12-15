@@ -86,6 +86,20 @@ test.runIf(process.env.PROC_SAFE_NATIVE === "require" && process.platform === "w
   expect(verifyWindowsRuntime(readFileSync("target/inspect-child-x86.exe"), "x86", { dll: false })).toMatchObject({ cpu: "x86" });
 });
 
+test.each(["timeoutMs", "includeCommand", "pids", "environmentKeys"] as const)("inspection preserves a throwing %s getter", key => {
+  const binding = vi.spyOn(native, "getNativeBinding");
+  try {
+    for (const cause of [new Error("option read failed"), Object.create(null), new Error("access-denied: visibility-policy")]) {
+      const options = Object.defineProperty({ timeoutMs: 1000 }, key, { get() { throw cause; } });
+      const invoke = key === "environmentKeys"
+        ? () => readProcessCommand(process.pid, options as { environmentKeys?: readonly string[] })
+        : () => listProcesses(options);
+      expect(invoke).toThrow(expect.objectContaining({ code: "operation-failed", cause, details: undefined }));
+    }
+    expect(binding).not.toHaveBeenCalled();
+  } finally { binding.mockRestore(); }
+});
+
 test("census rejects an invalid timeout before reading optional flags", () => {
   expect(() => listProcesses({ timeoutMs: 0, get includeCommand(): boolean { throw new Error("late getter"); } }))
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
