@@ -27,6 +27,13 @@ fn win_error(operation: &str) -> napi::Error {
     )
 }
 
+fn app_container_flag(returned: u32, value: u32) -> Result<bool> {
+    if returned != size_of::<u32>() as u32 {
+        return Err(failure("layout-mismatch", "invalid AppContainer flag"));
+    }
+    Ok(value != 0)
+}
+
 #[napi]
 pub fn read_current_app_container_sid() -> Result<Option<String>> {
     let mut token = null_mut();
@@ -48,10 +55,7 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     {
         return Err(win_error("GetTokenInformation(TokenIsAppContainer)"));
     }
-    if returned != size_of::<u32>() as u32 || contained > 1 {
-        return Err(failure("layout-mismatch", "invalid AppContainer flag"));
-    }
-    if contained == 0 {
+    if !app_container_flag(returned, contained)? {
         return Ok(None);
     }
 
@@ -138,4 +142,19 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
         LocalFree(text.cast());
     }
     result.map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::app_container_flag;
+
+    #[test]
+    fn every_nonzero_dword_indicates_an_app_container() {
+        for value in [0, 1, 2, u32::MAX] {
+            assert_eq!(app_container_flag(4, value).unwrap(), value != 0);
+            for invalid in [0, 3, 5] {
+                assert!(app_container_flag(invalid, value).is_err());
+            }
+        }
+    }
 }

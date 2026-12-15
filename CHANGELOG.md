@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognize all nonzero Windows AppContainer flags when querying the current process token.
+
 - Keep filesystem launcher failures at exit status 126 when stderr is full or its pipe reader has closed.
 
 - Preserve Linux missing-process results when mount names contain non-UTF-8 bytes.
