@@ -123,10 +123,13 @@ fn wide(value: &str) -> Result<Vec<u16>> {
 struct Handle(Option<HANDLE>);
 impl Handle {
     fn new(raw: HANDLE, operation: &str) -> Result<Self> {
+        Self::from_output(raw).ok_or_else(|| win_error(operation))
+    }
+    fn from_output(raw: HANDLE) -> Option<Self> {
         if raw.is_null() || raw == INVALID_HANDLE_VALUE {
-            Err(win_error(operation))
+            None
         } else {
-            Ok(Self(Some(raw)))
+            Some(Self(Some(raw)))
         }
     }
     fn get(&self) -> Result<HANDLE> {
@@ -836,14 +839,7 @@ impl NativeJob {
         if created == 0 {
             return Err(win_error("CreateProcessW(JOB_LIST)"));
         }
-        let process = Handle::new(info.hProcess, "CreateProcessW(process)")?;
-        let mut thread = Handle::new(info.hThread, "CreateProcessW(thread)")?;
-        if let Err(error) = thread.close() {
-            unsafe {
-                TerminateProcess(process.get()?, 1);
-            }
-            return Err(error);
-        }
+        let process = take_created_process(&info)?;
         drop(attributes_guard);
         Ok(NativeJobChild {
             process,
@@ -859,6 +855,39 @@ impl NativeJob {
             },
         })
     }
+}
+
+fn take_created_process(info: &PROCESS_INFORMATION) -> Result<Handle> {
+    // Adopt both distinct outputs before any early return can relinquish the record.
+    let process = Handle::from_output(info.hProcess);
+    let thread = if info.hThread != info.hProcess {
+        Handle::from_output(info.hThread)
+    } else {
+        None
+    };
+    let process =
+        process.ok_or_else(|| failure("layout-mismatch", "missing created process handle"))?;
+    let finish = match thread {
+        Some(mut thread) => thread.close(),
+        None => Err(failure(
+            "layout-mismatch",
+            "missing or aliased created thread handle",
+        )),
+    };
+    let finish = finish.and_then(|()| {
+        if info.dwProcessId == 0 {
+            Err(failure("layout-mismatch", "missing created process PID"))
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = finish {
+        unsafe {
+            TerminateProcess(process.get()?, 1);
+        }
+        return Err(error);
+    }
+    Ok(process)
 }
 
 fn private_pipe() -> Result<(Handle, Handle)> {
@@ -1161,6 +1190,18 @@ pub fn is_current_process_in_job() -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_process_output_releases_the_other_created_handle() {
+        let name = format!("proc-safe-spawn-output-{}", std::process::id());
+        let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+        let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
+        info.hThread = owner.handle.0.take().unwrap();
+        info.dwProcessId = 17;
+        let error = take_created_process(&info).err().unwrap();
+        assert!(error.reason.starts_with("layout-mismatch:"));
+        assert!(open_windows_job(name).unwrap().is_none());
+    }
 
     #[test]
     fn only_the_child_writer_becomes_inheritable() {

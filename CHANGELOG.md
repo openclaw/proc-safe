@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Release acquired handles when Windows reports an incomplete job child creation record. A usable child process handle receives a termination attempt before the spawn fails.
+
 - Return `layout-mismatch` if the Windows SID converter reports success without returning a string.
 
 - Preserve the systemd connection setup error and peer details if closing the rejected connection also fails. Both causes are available to callers.
