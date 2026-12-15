@@ -40,8 +40,10 @@ export function loadReleaseArtifact(packageName, artifactsDirectory) {
     throw new Error(`${packageName}@${artifact.version} artifact size does not match release manifest`);
   }
 
-  const description = runNpm(["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", artifactPath],
-    { encoding: "utf8" });
+  const description = runNpm(
+    ["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", artifactPath],
+    { encoding: "utf8", timeout: 120_000, killSignal: "SIGKILL" },
+  );
   normalizePackResult(JSON.parse(description), packageName, artifact.version);
   return { ...artifact, path: artifactPath, integrity };
 }

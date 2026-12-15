@@ -14,7 +14,7 @@
 
 - Reject malformed Unicode paths and arguments and invalid argument counts before launching a Windows test-support child.
 
-- Verify every release archive's embedded package name and version before starting platform publication.
+- Verify every release archive's embedded package name and version before starting platform publication. Stop verification if its offline npm inspection stalls for two minutes.
 
 - Read the exit state of Windows lifetime-owner pins from the retained handle's signal state, including when a process exits with code 259.
 

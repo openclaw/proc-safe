@@ -1,5 +1,6 @@
+import * as npmCli from "../scripts/npm-cli.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,6 +65,36 @@ describe("publish-or-verify", () => {
       verifyPackage, spawnNpm })).rejects.toThrow("version");
     expect(verifyPackage).not.toHaveBeenCalled();
     expect(spawnNpm).not.toHaveBeenCalled();
+  });
+
+  it("stops a stalled offline archive check before registry access", async () => {
+    const artifact = await releaseArtifact();
+    const stalledCli = join(artifact.directory, "npm-cli.js");
+    const marker = join(artifact.directory, "inspection-started");
+    await writeFile(stalledCli, [
+      "process.on('SIGTERM', () => {});",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, process.argv[2]);`,
+      "setTimeout(() => process.exit(91), 5000);",
+    ].join("\n"));
+    const verifyPackage = vi.fn();
+    const spawnNpm = vi.fn();
+    const runNpm = npmCli.runNpm;
+    const inspection = vi.spyOn(npmCli, "runNpm").mockImplementationOnce((args, options) => {
+      expect(options).toMatchObject({ timeout: 120_000, killSignal: "SIGKILL" });
+      return runNpm(args, { ...options, timeout: 1500 });
+    });
+    try {
+      vi.stubEnv("npm_execpath", stalledCli);
+      await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
+        verifyPackage, spawnNpm })).rejects.toMatchObject({ code: "ETIMEDOUT" });
+      expect(await readFile(marker, "utf8")).toBe("pack");
+      expect(inspection).toHaveBeenCalledOnce();
+      expect(verifyPackage).not.toHaveBeenCalled();
+      expect(spawnNpm).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      inspection.mockRestore();
+    }
   });
 
   it("publishes the exact validated tarball after a missing-version result", async () => {
