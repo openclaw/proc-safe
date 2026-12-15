@@ -51,15 +51,19 @@ export async function observeStartup(command, args, {
   return { ...result, timedOut, processErrors, elapsedMs, sample: await observation };
 }
 
-export async function sampleStartup(pid, directory) {
+function collectSample(pid, path) {
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/sample", [String(pid), "1", "1", "-file", path], {
+      timeout: 5000, killSignal: "SIGKILL", maxBuffer: 65536,
+    }, error => error ? reject(error) : resolve());
+  });
+}
+
+export async function sampleStartup(pid, directory, collect = collectSample) {
   const sampleDirectory = mkdtempSync(join(directory, "startup-sample-"));
   const path = join(sampleDirectory, "sample.txt");
   try {
-    await new Promise((resolve, reject) => {
-      execFile("/usr/bin/sample", [String(pid), "1", "1", "-file", path], {
-        timeout: 5000, killSignal: "SIGKILL", maxBuffer: 65536,
-      }, error => error ? reject(error) : resolve());
-    });
+    await collect(pid, path);
     if (statSync(path).size > 1048576) return { status: "too-large" };
     const callGraph = formatCallGraph(readFileSync(path, "utf8"));
     if (callGraph === null) return { status: "no-call-graph" };

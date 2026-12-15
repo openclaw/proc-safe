@@ -43,14 +43,33 @@ describe("cold startup observation", () => {
     const existing = join(directory, "startup-sample.txt");
     try {
       await writeFile(existing, "original");
-      // Sampling can fail on hosts without the Darwin profiler. Both paths must clean up.
-      await Promise.allSettled([sampleStartup(process.pid, directory), sampleStartup(process.pid, directory)]);
+      const paths: string[] = [];
+      const releases: (() => void)[] = [];
+      const collect = async (pid: number, path: string) => {
+        paths.push(path);
+        await new Promise<void>(resolve => releases.push(resolve));
+        await writeFile(path, `Call graph:\nframe ${pid}`);
+      };
+      const first = sampleStartup(11, directory, collect);
+      const second = sampleStartup(22, directory, collect);
+      for (const release of releases) release();
+      const results = await Promise.all([first, second]);
+      expect(new Set(paths).size).toBe(2);
+      expect(results).toEqual([
+        { status: "sampled", callGraph: "\nframe 11" },
+        { status: "sampled", callGraph: "\nframe 22" },
+      ]);
+      const failed = new Error("profiler failed");
+      await expect(sampleStartup(33, directory, async (_pid: number, path: string) => {
+        await writeFile(path, "partial");
+        throw failed;
+      })).rejects.toBe(failed);
       expect(await readdir(directory)).toEqual(["startup-sample.txt"]);
       expect(await readFile(existing, "utf8")).toBe("original");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  }, 12000);
+  });
 
   it("omits sample headers, paths and binary-image inventory", () => {
     const text = "Process: private\nPath: /private/example\nCall graph:\n  1 Thread_1\n    1 wait (/private/example with spaces)\nBinary Images:\n/private/image\n";
