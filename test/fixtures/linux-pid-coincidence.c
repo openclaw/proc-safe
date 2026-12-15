@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
         .exit_signal = SIGCHLD, .set_tid = (uintptr_t)ids, .set_tid_size = 2
     };
     pid_t child = syscall(SYS_clone3, &args, sizeof(args));
-    if (child == -1 && (errno == ENOSYS || errno == EPERM)) return 77;
+    if (child == -1 && (errno == ENOSYS || errno == EPERM || errno == E2BIG)) return 77;
     if (child == -1) { perror("clone3"); return 1; }
     if (child == 0) {
         execv(argv[1], &argv[1]);

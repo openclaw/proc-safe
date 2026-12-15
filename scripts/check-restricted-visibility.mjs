@@ -33,20 +33,25 @@ try {
     } else {
       execFileSync("sudo", ["-n", "unshare", "--mount", "--propagation", "private",
         process.execPath, join(workspace, "scripts", "linux-proc-mount-proof.mjs")], { cwd: workspace, env, stdio: "inherit" });
-      const namespace = ["--mount", "--pid", "--fork"];
-      for (const mode of ["inherited", "matched"]) {
-        const mount = mode === "matched" ? ["--mount-proc"] : [];
-        execFileSync("sudo", ["-n", "unshare", ...namespace, "--mount-proc",
-          "unshare", ...namespace, ...mount, process.execPath, join(workspace, "scripts", "linux-pid-view-proof.mjs"), mode],
+      const pidNamespace = spawnSync("sudo", ["-n", "unshare", "--mount", "--pid", "--fork", "--mount-proc", "true"], { encoding: "utf8" });
+      if (pidNamespace.status === 0) {
+        const namespace = ["--mount", "--pid", "--fork"];
+        for (const mode of ["inherited", "matched"]) {
+          const mount = mode === "matched" ? ["--mount-proc"] : [];
+          execFileSync("sudo", ["-n", "unshare", ...namespace, "--mount-proc",
+            "unshare", ...namespace, ...mount, process.execPath, join(workspace, "scripts", "linux-pid-view-proof.mjs"), mode],
+          { cwd: workspace, env, stdio: "inherit" });
+        }
+        const coincidence = join(directory, "pid-coincidence");
+        execFileSync("cc", [join(workspace, "test", "fixtures", "linux-pid-coincidence.c"), "-o", coincidence]);
+        const same = spawnSync("sudo", ["-n", "unshare", ...namespace, "--mount-proc", "unshare", ...namespace,
+          coincidence, process.execPath, join(workspace, "scripts", "linux-pid-view-proof.mjs"), "coincident"],
         { cwd: workspace, env, stdio: "inherit" });
+        if (same.status === 77) console.log("PID coincidence fixture requires clone3 with set_tid");
+        else if (same.status !== 0) throw same.error ?? new Error("PID coincidence fixture failed");
+      } else {
+        console.log(JSON.stringify({ proof: "linux-pid-view", available: false, reason: "PID namespace unavailable" }));
       }
-      const coincidence = join(directory, "pid-coincidence");
-      execFileSync("cc", [join(workspace, "test", "fixtures", "linux-pid-coincidence.c"), "-o", coincidence]);
-      const same = spawnSync("sudo", ["-n", "unshare", ...namespace, "--mount-proc", "unshare", ...namespace,
-        coincidence, process.execPath, join(workspace, "scripts", "linux-pid-view-proof.mjs"), "coincident"],
-      { cwd: workspace, env, stdio: "inherit" });
-      if (same.status === 77) console.log("PID coincidence fixture requires clone3 with set_tid");
-      else if (same.status !== 0) throw same.error ?? new Error("PID coincidence fixture failed");
       const script = 'mount -t proc -o hidepid=2 proc /proc; export PROC_SAFE_NATIVE=require PROC_SAFE_TEST_RESTRICTED=1; exec "$1" "$2" "$3" "$4"';
       execFileSync("sudo", ["-n", "unshare", "--mount", "--propagation", "private", "sh", "-eu", "-c", script,
         "sh", wrapper, process.execPath, probe, String(process.pid)], { cwd: workspace, env, stdio: "inherit" });
