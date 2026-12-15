@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Document the stable write permission required for Linux page-cache residency samples to distinguish cold pages under permission changes.
+
 - Preserve exit status 126 after a Linux filesystem launch fails with a full stderr pipe or socket, even when the caller waits for exit before reading diagnostics.
 
 - Report exceptions from systemd option, target and argument accessors as `operation-failed` before authenticating a peer or submitting a request.

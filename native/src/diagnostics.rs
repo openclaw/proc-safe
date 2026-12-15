@@ -11,8 +11,9 @@ pub struct PageCacheResidency {
 
 fn require_observable(fd: i32) -> Result<()> {
     // Linux may mask mincore with all ones unless file write permission or
-    // ownership is established. Prove write permission on the retained fd;
-    // do not infer mapped inode ownership from a potentially overflowed st_uid.
+    // ownership is established. Check current write permission on the retained
+    // fd. Permission changes during mincore can escape the surrounding checks.
+    // A potentially overflowed st_uid cannot establish inode ownership.
     let permitted = unsafe {
         libc::syscall(
             libc::SYS_faccessat2,

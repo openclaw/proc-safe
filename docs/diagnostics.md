@@ -12,13 +12,16 @@ synchronous call. `maxPages` is a positive safe integer. Sampling selects at mos
 that many pages, evenly spread from the first to the last page; a one-page sample
 selects the first page. Empty files return zero sampled and resident pages with the
 system page size. The frozen result counts operating-system pages, not SQLite pages.
-For nonempty files the sampler requires effective write permission on the retained
-descriptor's file, checked without writing it. Linux can otherwise silently substitute
-all-resident bits. If permission cannot be established, including on kernels without
-`faccessat2`, the sampler throws `access-denied` instead of returning masked data.
-This conservative check also rejects an owned read-only file even though some kernels
-permit its owner to observe residency. Ownership alone is not inferred from translated
-UIDs because an unmapped owner can appear as the overflow UID.
+For nonempty files, keep effective write permission on the retained descriptor's
+file throughout sampling. The sampler checks permission before and after each
+page observation without writing the file. A failed check, including on kernels
+without `faccessat2`, throws `access-denied`. If permission is revoked during
+`mincore` and restored before the second check, Linux can report a cold page as
+resident and both checks can succeed.
+
+The permission check also rejects an owned read-only file even though some kernels
+permit its owner to observe residency. An unmapped owner can appear as the overflow
+UID, so the sampler cannot establish ownership from the reported UID alone.
 
 Each observation uses a one-page `PROT_NONE`, `MAP_PRIVATE` mapping and `mincore`,
 then unmaps through the native owner. Sampling does not read or fault file contents

@@ -8,7 +8,7 @@ export type PageCacheResidency = {
   readonly residentPages: number;
 };
 
-/** Sample evenly spaced file pages without faulting their contents into memory. */
+/** Sample file pages without faulting them in. Keep effective write permission throughout the call. */
 export function samplePageCacheResidency(fd: number, options: { maxPages: number }): PageCacheResidency {
   if (!Number.isInteger(fd) || fd < 0 || fd > 0x7fffffff) {
     throw new ProcSafeError("invalid-argument", "fd must be a nonnegative file descriptor");
