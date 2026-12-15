@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the Windows lifetime rollback error when checking whether the pinned owner exited. Report a failed owner check separately.
+
 - Limit command environment keys and census PID filters to the selection’s initial length when caller code appends entries during inspection.
 
 - Reject invalid D-Bus argument counts before a method can be dispatched with missing arguments.

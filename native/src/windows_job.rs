@@ -156,6 +156,22 @@ fn process_exited(handle: HANDLE) -> Result<bool> {
     }
 }
 
+fn failed_lifetime_rollback(poll_owner: impl FnOnce() -> u32) -> Result<()> {
+    // Capture DuplicateHandle's thread-local error before checking whether the owner exited.
+    let mut error = win_error("DuplicateHandle(close remote job after failed admission)");
+    match poll_owner() {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_FAILED => {
+            let wait_code = unsafe { GetLastError() };
+            error.reason.push_str(&format!(
+                "; WaitForSingleObject(owner) failed (Win32 {wait_code})"
+            ));
+            Err(error)
+        }
+        _ => Err(error),
+    }
+}
+
 fn live(handle: HANDLE) -> Result<()> {
     if process_exited(handle)? {
         return Err(failure("operation-failed", "pinned process has exited"));
@@ -500,11 +516,8 @@ impl NativePinnedProcess {
             } != 0
             {
                 Handle::new(rollback, "DuplicateHandle(rollback)")?.close()?;
-            } else if unsafe { WaitForSingleObject(owner, 0) } != WAIT_OBJECT_0 {
-                // An exited owner already closed all its handles. Any other failure is uncertain.
-                return Err(win_error(
-                    "DuplicateHandle(close remote job after failed admission)",
-                ));
+            } else {
+                failed_lifetime_rollback(|| unsafe { WaitForSingleObject(owner, 0) })?;
             }
             return Err(error);
         }
@@ -1141,6 +1154,27 @@ pub fn is_current_process_in_job() -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollback_failure_preserves_the_duplication_error_across_the_owner_poll() {
+        for state in [WAIT_TIMEOUT, WAIT_FAILED, WAIT_OBJECT_0] {
+            unsafe { SetLastError(ERROR_ACCESS_DENIED) };
+            let result = failed_lifetime_rollback(|| {
+                unsafe { SetLastError(ERROR_INVALID_HANDLE) };
+                state
+            });
+            if state == WAIT_OBJECT_0 {
+                assert!(result.is_ok());
+            } else {
+                let reason = result.unwrap_err().reason;
+                assert!(reason.starts_with("access-denied: DuplicateHandle(close remote job after failed admission) failed (Win32 5)"));
+                assert_eq!(
+                    reason.contains("WaitForSingleObject(owner) failed (Win32 6)"),
+                    state == WAIT_FAILED
+                );
+            }
+        }
+    }
 
     #[test]
     fn breakaway_permission_is_explicit_and_never_silent() {
