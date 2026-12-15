@@ -13,6 +13,13 @@ async function observe(url, probe) {
   const requests = new AsyncLocalStorage();
   globalThis[Symbol.for("proc-safe.status-proof")] = requests;
   const before = await requests.run("read-status", () => getProcSafeNativeStatus());
+  for (const invalid of [null, 0, 1, "false", {}]) {
+    await assert.rejects(getProcSafeNativeStatus({ probe: invalid }), { code: "invalid-argument" });
+  }
+  const cause = new Error("unreadable probe");
+  await assert.rejects(getProcSafeNativeStatus({ get probe() { throw cause; } }),
+    error => error.code === "operation-failed" && error.cause === cause);
+  assert.deepEqual(await getProcSafeNativeStatus(), before);
   const after = await requests.run("probe", () => getProcSafeNativeStatus({ probe }));
   assert.deepEqual(await getProcSafeNativeStatus(), after);
   if (after.reason === "load-failed") {

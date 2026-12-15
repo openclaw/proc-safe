@@ -1,3 +1,5 @@
+import { ProcSafeError } from "./errors.js";
+import { readOption } from "./options.js";
 import { getNativeBinding, getNativeDiagnostic, getNativeModeSetting } from "./native.js";
 
 export type ProcSafeNativeMode = "auto" | "off" | "require";
@@ -35,7 +37,10 @@ function nativeGuidance(reason: ProcSafeNativeStatusReason): string | undefined 
 }
 
 export function readProcSafeNativeStatus(options?: { probe?: boolean }): ProcSafeNativeStatus {
-  const probe = options?.probe;
+  const probe = readOption(options, "probe");
+  if (probe !== undefined && typeof probe !== "boolean") {
+    throw new ProcSafeError("invalid-argument", "probe must be boolean");
+  }
   const { mode, source: modeSource } = getNativeModeSetting();
   if (probe && mode !== "off") {
     try { getNativeBinding(mode); }

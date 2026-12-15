@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate the native status `probe` option before loading the addon. Reject non-boolean values and preserve the cause of a throwing getter.
+
 - Reject Windows package binaries whose import tables or DLL names have ambiguous address mappings.
 
 - Preserve the original cause as `operation-failed` when reading an ancestry option or page-residency sampling budget throws, before the native query.
