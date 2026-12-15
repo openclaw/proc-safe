@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Apply the verified systemd deadline and destination fields to the operation sent to the owner thread.
+- Apply the verified systemd deadline, target and argument values to the operation sent to the owner thread. Reject missing argument entries before submission.
 - Pass the validated executable, command line, working directory, environment and stdin mode to a Windows job spawn.
 - Keep census PID and command selections fixed between validation and native process enumeration.
 - Distinguish Linux traced-child stop notifications from malformed wait results and report when a consuming wait removed one.

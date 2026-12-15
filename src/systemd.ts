@@ -125,22 +125,23 @@ export class SystemdBus implements AsyncDisposable {
     const { timeoutMs, budget } = validateOptions(options);
     const address = validateTarget(target);
     if (!Array.isArray(args)) invalid("args must be an array");
-    const encoded = args.map(arg => {
+    const encoded = Array.from(args, arg => {
       if (!arg) invalid("invalid systemd argument");
-      switch (arg.type) {
+      const { type, value } = arg;
+      switch (type) {
         case "s": case "o":
-          if (typeof arg.value !== "string" || arg.value.includes("\0")) invalid("string argument must be NUL-free");
+          if (typeof value !== "string" || value.includes("\0")) invalid("string argument must be NUL-free");
           break;
         case "u": case "i":
-          if (!Number.isInteger(arg.value) || arg.value < (arg.type === "u" ? 0 : -0x80000000) || arg.value > (arg.type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
+          if (!Number.isInteger(value) || value < (type === "u" ? 0 : -0x80000000) || value > (type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
           break;
         case "t":
-          if (typeof arg.value !== "bigint" || arg.value < 0n || arg.value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
+          if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
           break;
-        case "b": if (typeof arg.value !== "boolean") invalid("b argument must be boolean"); break;
+        case "b": if (typeof value !== "boolean") invalid("b argument must be boolean"); break;
         default: invalid("unsupported argument type");
       }
-      return { type: arg.type, value: String(arg.value) };
+      return { type, value: String(value) };
     });
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
     try { return await this.#native.call(...address, encoded, timeoutMs, budget); }
