@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -23,6 +23,15 @@ test.runIf(process.platform === "linux")("joins a silent clock probe and reports
     await expect(proveLinuxEpoch(executable)).rejects.toMatchObject({ code: "ENOENT" });
     writeFileSync(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     await expect(proveLinuxEpoch(executable)).rejects.toThrow("without reporting readiness");
+    writeFileSync(executable, [
+      "#!/usr/bin/env node",
+      "const fs = require('node:fs');",
+      "process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(__filename + '.done', 'closed'); process.exit(0); }, 50));",
+      "fs.closeSync(1);",
+      "setTimeout(() => process.exit(2), 5000);",
+    ].join("\n"));
+    await expect(proveLinuxEpoch(executable)).rejects.toThrow("without reporting readiness");
+    expect(readFileSync(executable + ".done", "utf8")).toBe("closed");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
