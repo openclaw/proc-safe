@@ -8,8 +8,13 @@ provably gone. `chain` contains the starting identity first. `maxDepth` defaults
 to 32. `maxDepth` counts the starting process. `throughPid` stops after including
 that PID, including when
 it is the starting PID. The stop at `throughPid` takes precedence over the depth
-limit. A parent born after its child is excluded using boot-relative births where
-available, otherwise epoch births.
+limit. A later reported birth excludes the candidate parent. The walk compares
+boot-relative births where available and epoch births otherwise. On Linux, when
+both boot-relative births fall in the same tick, the walk rereads the child after
+the parent lookup. The child must still have the recorded birth and parent PID,
+or the walk stops before that parent with `unreadable-parent`. Equal birth values
+alone cannot distinguish two process generations. These separate reads can also
+miss changes that restore both observed values.
 
 | `stoppedBy` | `complete` | Meaning |
 |---|---|---|

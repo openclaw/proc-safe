@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recheck the Linux child’s parent PID and birth before accepting a parent born in the same procfs tick. A changed or unreadable child leaves a partial ancestry chain.
+
 - Verify a newly published package when its version first appears missing on the final scheduled registry lookup.
 
 - Document the stable write permission required for Linux page-cache residency samples to distinguish cold pages under permission changes.
