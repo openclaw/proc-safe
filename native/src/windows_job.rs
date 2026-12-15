@@ -132,6 +132,14 @@ impl Handle {
             Some(Self(Some(raw)))
         }
     }
+    fn from_distinct_outputs(first: HANDLE, second: HANDLE) -> (Option<Self>, Option<Self>) {
+        let other = if first == second {
+            None
+        } else {
+            Self::from_output(second)
+        };
+        (Self::from_output(first), other)
+    }
     fn get(&self) -> Result<HANDLE> {
         self.0
             .ok_or_else(|| failure("invalid-argument", "resource is closed"))
@@ -859,12 +867,7 @@ impl NativeJob {
 
 fn take_created_process(info: &PROCESS_INFORMATION) -> Result<Handle> {
     // Adopt both distinct outputs before any early return can relinquish the record.
-    let process = Handle::from_output(info.hProcess);
-    let thread = if info.hThread != info.hProcess {
-        Handle::from_output(info.hThread)
-    } else {
-        None
-    };
+    let (process, thread) = Handle::from_distinct_outputs(info.hProcess, info.hThread);
     let process =
         process.ok_or_else(|| failure("layout-mismatch", "missing created process handle"))?;
     let finish = match thread {
@@ -896,9 +899,14 @@ fn private_pipe() -> Result<(Handle, Handle)> {
     if unsafe { CreatePipe(&mut read, &mut write, null(), 0) } == 0 {
         return Err(win_error("CreatePipe"));
     }
-    let read = Handle::new(read, "CreatePipe(read)")?;
-    let write = Handle::new(write, "CreatePipe(write)")?;
-    Ok((read, write))
+    take_pipe_handles(read, write)
+}
+
+fn take_pipe_handles(read: HANDLE, write: HANDLE) -> Result<(Handle, Handle)> {
+    match Handle::from_distinct_outputs(read, write) {
+        (Some(read), Some(write)) => Ok((read, write)),
+        _ => Err(failure("layout-mismatch", "invalid CreatePipe handle pair")),
+    }
 }
 
 fn output_pipe() -> Result<(Handle, Handle)> {
@@ -1201,6 +1209,23 @@ mod tests {
         let error = take_created_process(&info).err().unwrap();
         assert!(error.reason.starts_with("layout-mismatch:"));
         assert!(open_windows_job(name).unwrap().is_none());
+    }
+
+    #[test]
+    fn incomplete_pipe_outputs_release_each_acquired_handle() {
+        for case in ["missing-reader", "invalid-writer", "alias"] {
+            let name = format!("proc-safe-pipe-{case}-{}", std::process::id());
+            let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+            let acquired = owner.handle.0.take().unwrap();
+            let (read, write) = match case {
+                "missing-reader" => (null_mut(), acquired),
+                "invalid-writer" => (acquired, INVALID_HANDLE_VALUE),
+                _ => (acquired, acquired),
+            };
+            let error = take_pipe_handles(read, write).err().unwrap();
+            assert!(error.reason.starts_with("layout-mismatch:"));
+            assert!(open_windows_job(name).unwrap().is_none());
+        }
     }
 
     #[test]
