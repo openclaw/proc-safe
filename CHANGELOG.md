@@ -4,7 +4,7 @@
 
 - Preserve exit status 126 after a Linux filesystem launch fails with a full stderr pipe or socket, even when the caller waits for exit before reading diagnostics.
 
-- Report exceptions from systemd connection and call option getters as `operation-failed` before authenticating a peer or submitting a request.
+- Report exceptions from systemd option, target and argument accessors as `operation-failed` before authenticating a peer or submitting a request.
 
 - Keep parent-side Windows job stdout and stderr readers non-inheritable from creation so concurrent child launches cannot inherit them.
 

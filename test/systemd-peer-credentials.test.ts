@@ -4,7 +4,7 @@ const connect = vi.hoisted(() => vi.fn());
 const binding = vi.hoisted(() => vi.fn(() => ({ connectSystemd: connect })));
 vi.mock("../src/native.js", () => ({ getNativeBinding: binding }));
 import { ProcSafeError } from "../src/errors.js";
-import { SystemdBus } from "../src/systemd.js";
+import { SystemdBus, type SystemdArg } from "../src/systemd.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 beforeEach(() => Object.defineProperty(process, "platform", { value: "linux", configurable: true }));
@@ -46,6 +46,37 @@ test("call option getters fail before submitting a property or method", async ()
       await expect(bus.call(target, [], options)).rejects.toMatchObject({ code: "operation-failed", cause });
       await expect(bus.getProperty(target, "s", options)).rejects.toMatchObject({ code: "operation-failed", cause });
     }
+    expect(getProperty).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+  } finally { await bus.close(); }
+});
+
+test("caller exceptions while reading the systemd target or arguments cannot claim a wire failure", async () => {
+  const cause = new ProcSafeError("access-denied", "peer mismatch", { details: { reason: "peer-uid-mismatch" } });
+  const fail = () => { throw cause; };
+  const getProperty = vi.fn(), call = vi.fn();
+  connect.mockResolvedValueOnce({ getProperty, call, close: vi.fn().mockResolvedValue(undefined) });
+  const bus = await SystemdBus.connectBroker("address", { timeoutMs: 1000 });
+  const target = { path: "/sample", interface: "example.Sample", member: "Value" };
+  const options = { timeoutMs: 1000 };
+  const expected = { code: "operation-failed", cause, details: undefined };
+  try {
+    for (const key of ["path", "interface", "member", "destination"]) {
+      const broken = Object.defineProperty({ ...target }, key, { get: fail });
+      await expect(bus.getProperty(broken, "s", options)).rejects.toMatchObject(expected);
+      await expect(bus.call(broken, [], options)).rejects.toMatchObject(expected);
+    }
+    const arg = { type: "u" as const, value: 1 };
+    const brokenArgs: SystemdArg[][] = [
+      new Proxy([arg], { get: (a, k) => k === "length" ? fail() : Reflect.get(a, k) }),
+      Object.defineProperty([arg], "0", { get: fail }),
+      [Object.defineProperty({ ...arg }, "type", { get: fail })],
+      [Object.defineProperty({ ...arg }, "value", { get: fail })],
+    ];
+    for (const args of brokenArgs) await expect(bus.call(target, args, options)).rejects.toMatchObject(expected);
+    const revoked = Proxy.revocable([arg], {});
+    revoked.revoke();
+    await expect(bus.call(target, revoked.proxy, options)).rejects.toMatchObject({ code: "operation-failed", cause: expect.any(TypeError) });
     expect(getProperty).not.toHaveBeenCalled();
     expect(call).not.toHaveBeenCalled();
   } finally { await bus.close(); }

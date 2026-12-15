@@ -1,5 +1,5 @@
 import { ProcSafeError } from "./errors.js";
-import { readOption } from "./options.js";
+import { readInput, readOption } from "./options.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding } from "./native.js";
@@ -71,10 +71,10 @@ function validateOptions(value: SystemdCallOptions) {
 }
 function validateTarget(value: SystemdTarget) {
   if (!value) invalid("target is required");
-  const path = text(value.path, "path");
-  const iface = text(value.interface, "interface");
-  const member = text(value.member, "member");
-  const destination = value.destination;
+  const path = text(readInput("systemd target path", () => value.path), "path");
+  const iface = text(readInput("systemd target interface", () => value.interface), "interface");
+  const member = text(readInput("systemd target member", () => value.member), "member");
+  const destination = readInput("systemd target destination", () => value.destination);
   if (destination !== undefined) text(destination, "destination");
   return [destination, path, iface, member] as const;
 }
@@ -143,22 +143,22 @@ export class SystemdBus implements AsyncDisposable {
   async call(target: SystemdTarget, args: readonly SystemdArg[], options: SystemdCallOptions): Promise<SystemdValue> {
     const { timeoutMs, budget } = validateOptions(options);
     const address = validateTarget(target);
-    if (!Array.isArray(args)) invalid("args must be an array");
+    if (!readInput("systemd arguments", () => Array.isArray(args))) invalid("args must be an array");
     const encoded = [];
-    const count = args.length;
+    const count = readInput("systemd argument count", () => args.length);
     if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) invalid("invalid systemd argument count");
     for (let index = 0; index < count; index++) {
-      const arg = args[index];
+      const arg = readInput("systemd argument", () => args[index]);
       if (!arg) invalid("invalid systemd argument");
-      const type = arg.type;
+      const type = readInput("systemd argument type", () => arg.type);
       if (!scalarSignatures.has(type)) invalid("unsupported argument type");
-      const value = arg.value;
+      const value = readInput("systemd argument value", () => arg.value);
       switch (type) {
         case "s": case "o":
           if (!isNulFreeUnicode(value)) invalid("string argument must be well-formed Unicode without NUL");
           break;
         case "u": case "i":
-          if (!Number.isInteger(value) || value < (type === "u" ? 0 : -0x80000000) || value > (type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
+          if (typeof value !== "number" || !Number.isInteger(value) || value < (type === "u" ? 0 : -0x80000000) || value > (type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
           break;
         case "t":
           if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
