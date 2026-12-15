@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { formatCallGraph, observeStartup } from "../scripts/startup-observation.mjs";
+import { formatCallGraph, observeStartup, sampleStartup } from "../scripts/startup-observation.mjs";
 
 describe("cold startup observation", () => {
   it("does not sample a child that exits before the observation", async () => {
@@ -34,6 +37,20 @@ describe("cold startup observation", () => {
     expect(samples).toBe(1);
     if (process.platform !== "win32") expect(result.signal).toMatch(/^SIG(?:TERM|KILL)$/);
   });
+
+  it("preserves existing diagnostics across concurrent samples and cleanup", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "proc-safe-sample-test-"));
+    const existing = join(directory, "startup-sample.txt");
+    try {
+      await writeFile(existing, "original");
+      // Sampling can fail on hosts without the Darwin profiler. Both paths must clean up.
+      await Promise.allSettled([sampleStartup(process.pid, directory), sampleStartup(process.pid, directory)]);
+      expect(await readdir(directory)).toEqual(["startup-sample.txt"]);
+      expect(await readFile(existing, "utf8")).toBe("original");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 12000);
 
   it("omits sample headers, paths and binary-image inventory", () => {
     const text = "Process: private\nPath: /private/example\nCall graph:\n  1 Thread_1\n    1 wait (/private/example with spaces)\nBinary Images:\n/private/image\n";

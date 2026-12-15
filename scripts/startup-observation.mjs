@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import { readFileSync, statSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 // Only the caller's tracked child is sampled or signalled. A timeout stays a failure.
@@ -52,7 +52,8 @@ export async function observeStartup(command, args, {
 }
 
 export async function sampleStartup(pid, directory) {
-  const path = join(directory, "startup-sample.txt");
+  const sampleDirectory = mkdtempSync(join(directory, "startup-sample-"));
+  const path = join(sampleDirectory, "sample.txt");
   try {
     await new Promise((resolve, reject) => {
       execFile("/usr/bin/sample", [String(pid), "1", "1", "-file", path], {
@@ -64,7 +65,7 @@ export async function sampleStartup(pid, directory) {
     if (callGraph === null) return { status: "no-call-graph" };
     return { status: "sampled", callGraph };
   } finally {
-    rmSync(path, { force: true });
+    rmSync(sampleDirectory, { recursive: true, force: true });
   }
 }
 
