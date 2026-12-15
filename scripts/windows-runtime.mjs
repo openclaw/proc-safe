@@ -28,23 +28,24 @@ export function verifyWindowsRuntime(binary, cpu, { dll = true } = {}) {
   const sectionTable = optional + optionalSize;
   check(sectionCount > 0 && sectionTable + sectionCount * 40 <= headerSize, "invalid section table");
   range(0, headerSize);
-  const regions = [{ rva: 0, size: headerSize, offset: 0 }];
+  const regions = [{ rva: 0, virtualSize: headerSize, rawSize: headerSize, offset: 0 }];
   for (let index = 0; index < sectionCount; index++) {
     const entry = sectionTable + index * 40;
     const rva = binary.readUInt32LE(entry + 12);
-    const size = binary.readUInt32LE(entry + 16);
+    const rawSize = binary.readUInt32LE(entry + 16);
+    const virtualSize = binary.readUInt32LE(entry + 8) || rawSize;
     const offset = binary.readUInt32LE(entry + 20);
-    range(offset, size);
-    check(rva + size <= imageSize, "section outside image");
-    if (size) regions.push({ rva, size, offset });
+    range(offset, rawSize);
+    check(rva + virtualSize <= imageSize, "section outside image");
+    if (virtualSize) regions.push({ rva, virtualSize, rawSize, offset });
   }
   const span = (rva, size) => {
     check(rva > 0 && rva + size <= imageSize, "RVA outside image");
-    const matches = regions.filter(region => rva < region.rva + region.size && region.rva < rva + size);
+    const matches = regions.filter(region => rva < region.rva + region.virtualSize && region.rva < rva + size);
     check(matches.length === 1, "unmapped or ambiguous RVA");
     const region = matches[0];
     const delta = rva - region.rva;
-    const available = region.size - delta;
+    const available = Math.min(region.rawSize, region.virtualSize) - delta;
     check(delta >= 0 && size <= available, "RVA exceeds mapped data");
     return { offset: region.offset + delta, available };
   };
