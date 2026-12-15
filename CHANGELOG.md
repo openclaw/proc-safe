@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `timeout` for positive systemd deadlines that round to zero nanoseconds.
+
 - Reject malformed Unicode paths and arguments and invalid argument counts before launching a Windows test-support child.
 
 - Verify every release archive's embedded package name and version before starting platform publication.

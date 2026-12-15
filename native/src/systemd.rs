@@ -108,11 +108,14 @@ fn cstring(s: &str) -> Result<CString> {
 struct Deadline(Instant);
 impl Deadline {
     fn new(ms: f64) -> Result<Self> {
-        let duration = Duration::try_from_secs_f64(ms / 1000.0)
-            .map_err(|_| failure("invalid-argument", "invalid timeoutMs"))?;
-        if duration.is_zero() {
-            return Err(failure("invalid-argument", "timeoutMs must be positive"));
+        if !ms.is_finite() || ms <= 0.0 {
+            return Err(failure(
+                "invalid-argument",
+                "timeoutMs must be finite and positive",
+            ));
         }
+        let duration = Duration::try_from_secs_f64(ms / 1000.0)
+            .map_err(|_| failure("invalid-argument", "timeoutMs is too large"))?;
         Instant::now()
             .checked_add(duration)
             .map(Self)
@@ -834,6 +837,16 @@ fn valid_signature(signature: &str) -> bool {
 #[cfg(test)]
 mod delivery_tests {
     use super::*;
+
+    #[test]
+    fn a_positive_timeout_below_clock_precision_expires_immediately() {
+        for ms in [f64::from_bits(1), 0.0000001] {
+            assert!(Deadline::new(ms).unwrap().remaining().is_err());
+        }
+        for ms in [0.0, -0.0, -f64::from_bits(1), f64::NAN, f64::INFINITY] {
+            assert!(Deadline::new(ms).is_err());
+        }
+    }
 
     #[test]
     fn an_expired_request_observes_its_channel_state() {

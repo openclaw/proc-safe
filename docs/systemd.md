@@ -122,7 +122,8 @@ Property reads and method calls accept `SystemdCallOptions`, which additionally
 allows a per-reply `replyBudgetBytes`.
 
 `timeoutMs` must be finite and positive. Its relative native monotonic deadline
-starts at submission and includes time waiting behind other requests. There is
+starts at submission and includes time waiting behind other requests. A positive
+timeout that rounds to zero nanoseconds expires immediately. There is
 no JavaScript clock-origin dependency, including across Workers. An expired
 queued operation is never dispatched. Timing out a dispatched operation cannot
 undo remote effects. A late JavaScript delivery does not change a completed

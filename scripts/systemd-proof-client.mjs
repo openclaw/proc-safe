@@ -11,6 +11,7 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
   const options = { timeoutMs: 2000 };
   same(isSupported(), true);
   await fails(() => SystemdBus.connectPrivatePeer(stalledAddress, { timeoutMs: 25 }), "timeout");
+  await fails(() => SystemdBus.connectPrivatePeer(fixtureAddress, { timeoutMs: Number.MIN_VALUE }), "timeout");
   await fails(async () => {
     const alias = await SystemdBus.connectPrivatePeer(fixtureAddress.replace(/\ufffd$/, "\ud800"), options);
     await alias.close();
@@ -27,6 +28,9 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
       ["Process", "(sus)", ["unit", 4294967295, "process"]],
       ["Exec", "a(sasbttttuii)", [["/fixture", ["a", "b"], false, 1n, 2n, 3n, 18446744073709551615n, 4294967295, -2147483648, 2147483647]]],
     ]) same(await bus.getProperty(at(name), signature, options), expected);
+    await fails(() => bus.call(at("Increment"), [], { timeoutMs: 0.0000001 }), "timeout");
+    await fails(() => bus.getProperty(at("Text"), "s", { timeoutMs: Number.MIN_VALUE }), "timeout");
+    same(await bus.call(at("Count"), [], options), [0]);
     let targetReads = 0;
     let timeoutReads = 0;
     const echoTarget = { ...at("Echo"), get member() { return ++targetReads === 1 ? "Echo" : "Nothing"; } };
