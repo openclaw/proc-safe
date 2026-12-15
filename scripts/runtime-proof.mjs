@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readProcessIdentity, readProcessAncestry, isSupported } from "../dist/identity.js";
 import * as darwin from "../dist/darwin.js";
 import { proveZombie } from "./zombie-proof.mjs";
-import { assertSameIdentity, readAfterClose } from "./identity-proof-assertions.mjs";
+import { assertSameIdentity, unallocatedPid } from "./identity-proof-assertions.mjs";
 import { proveLinuxEpoch } from "./linux-epoch-proof.mjs";
 import { proveRetainedExit } from "./windows-exit-proof.mjs";
 import { proveAncestry } from "./ancestry-proof.mjs";
@@ -36,13 +36,11 @@ assertSameIdentity(readProcessIdentity(process.pid), self);
 const ancestryProof = await proveAncestry();
 
 const earliest = Date.now() * 1000;
-let childIdentity;
 const child = spawn(process.execPath, ["-e", "process.title = 'proc) test (name'; console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "inherit"] });
 try {
   await once(child.stdout, "data");
   const latest = Date.now() * 1000;
   const identity = readProcessIdentity(child.pid);
-  childIdentity = identity;
   assert.equal(identity.exited, false);
   assert.equal(identity.pid, child.pid);
   assert.equal(identity.parentPid, process.pid);
@@ -82,15 +80,6 @@ if (process.platform === "linux") {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const remaining = readAfterClose(child.pid, childIdentity);
-if (remaining.restricted) {
-  assert.throws(() => readProcessAncestry(child.pid, { maxDepth: 1 }), error =>
-    error.code === "access-denied" && error.details?.reason === "visibility-policy");
-} else {
-  const ancestry = readProcessAncestry(child.pid, { maxDepth: 1 });
-  if (remaining.result) assertSameIdentity(ancestry.chain[0], remaining.result);
-  else assert.equal(ancestry, null);
-}
 if (process.platform !== "win32") await proveZombie();
 else await proveRetainedExit();
 
@@ -102,7 +91,7 @@ if (process.platform === "darwin") {
   const coalition = darwin.readProcessCoalition(process.pid);
   assert.ok(coalition === null || typeof coalition.id === "bigint" && coalition.id > 0n);
   assert.deepEqual(result.coalition, coalition);
-  assert.equal(darwin.readProcessCoalition(child.pid), null);
+  assert.equal(darwin.readProcessCoalition(unallocatedPid), null);
 } else {
   assert.equal(darwin.isSupported(), false);
   assert.throws(() => darwin.readProcessCoalition(process.pid), e => e.code === "unsupported-platform");

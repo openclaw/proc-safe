@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
 import { readWorkerResult } from "./worker-result.mjs";
 import { setTimeout as delay } from "node:timers/promises";
-import { assertSameIdentity, readAfterClose } from "./identity-proof-assertions.mjs";
+import { assertSameIdentity } from "./identity-proof-assertions.mjs";
 import { readProcessIdentity } from "../dist/identity.js";
 
 async function workerIdentity(pid) {
@@ -53,7 +53,6 @@ export async function proveZombie() {
     assertSameIdentity(await workerIdentity(pid), zombie);
     helper.stdin.end("r");
     assert.deepEqual(await closed, [0, null]);
-    readAfterClose(pid, alive);
   } finally {
     if (helper && helper.exitCode === null) {
       helper.stdin.end("r");

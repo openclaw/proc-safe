@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readProcessAncestry } from "../dist/identity.js";
+import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
+import { unallocatedPid } from "./identity-proof-assertions.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { proveAncestryTransitions } from "./ancestry-transitions.mjs";
 import { assertDefaultAncestry } from "./ancestry-proof-assertions.mjs";
@@ -39,13 +40,14 @@ export async function proveAncestry() {
     child.kill();
     await closed;
   }
-  // Outside every supported POSIX PID range; Windows never allocates this odd PID.
-  const gonePid = 0x7fffffff;
-  if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
-    assert.throws(() => readProcessAncestry(gonePid), error => error instanceof ProcSafeError
-      && error.code === "access-denied" && error.details?.reason === "visibility-policy");
-  } else {
-    assert.equal(readProcessAncestry(gonePid), null);
+  // The released child's numeric PID may already belong to another process.
+  for (const read of [readProcessIdentity, readProcessAncestry]) {
+    if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
+      assert.throws(() => read(unallocatedPid), error => error instanceof ProcSafeError
+        && error.code === "access-denied" && error.details?.reason === "visibility-policy");
+    } else {
+      assert.equal(read(unallocatedPid), null);
+    }
   }
   return { checks: 6, stoppedBy: full.stoppedBy };
 }
