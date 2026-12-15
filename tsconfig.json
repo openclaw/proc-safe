@@ -3,7 +3,7 @@
     "allowJs": true,
     "declaration": true,
     "esModuleInterop": true,
-    "lib": ["ES2023", "ESNext.Disposable"],
+    "lib": ["ES2023", "ES2024.Promise", "ESNext.Disposable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "noUncheckedIndexedAccess": true,

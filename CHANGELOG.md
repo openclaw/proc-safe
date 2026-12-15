@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share the systemd close acknowledgement with reentrant callers, including async hooks, so every caller waits for the native connection owner to finish.
+
 - Preserve unprintable native exceptions as the cause of an `operation-failed` error, including when inspecting the original error throws.
 
 - Require callable native methods before reporting Linux reaper or Windows job support. Process, job, service-manager and test-support operations report `helper-unavailable` for a missing or non-callable addon method. A throwing native method getter retains its cause. Cold identity calls reuse the method checked while loading the addon.

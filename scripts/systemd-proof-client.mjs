@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHook } from "node:async_hooks";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { setTimeout as delay } from "node:timers/promises";
 import { SystemdBus, isSupported } from "../dist/systemd.js";
@@ -81,8 +82,17 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     await delay(120);
     same(await bus.call(at("Echo"), [{ type: "s", value: "after timeout" }], options), ["after timeout"]);
     const final = bus.call(at("Delay"), [{ type: "u", value: 40 }], options);
-    const closing = bus.close();
-    same(bus.close(), closing);
+    let nested, closing;
+    const hook = createHook({ init(_id, type) {
+      if (type === "PROMISE") {
+        hook.disable();
+        nested = bus[Symbol.asyncDispose]();
+      }
+    } });
+    hook.enable();
+    try { closing = bus.close(); } finally { hook.disable(); }
+    assert.strictEqual(nested, closing); passed++;
+    assert.strictEqual(bus.close(), closing); passed++;
     await fails(() => bus.call(at("Echo"), [], options), "operation-failed");
     same(await final, ["delayed"]); await closing;
     await bus[Symbol.asyncDispose](); passed++;

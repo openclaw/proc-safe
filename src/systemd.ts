@@ -86,7 +86,8 @@ export interface AuthenticatedSystemdBus extends SystemdBus { readonly peer: Sys
 /** A single native-owned sd-bus connection. Calls run in submission order. */
 export class SystemdBus implements AsyncDisposable {
   readonly #native: NativeSystemdBus;
-  #closing?: Promise<void>;
+  readonly #closed = Promise.withResolvers<void>();
+  #closing = false;
   private constructor(key: symbol, native: NativeSystemdBus) {
     if (key !== constructorKey) invalid("use a SystemdBus connection factory");
     this.#native = native;
@@ -180,10 +181,12 @@ export class SystemdBus implements AsyncDisposable {
 
   close(): Promise<void> {
     if (!this.#closing) {
-      try { this.#closing = this.#native.close().catch(error => { throw fromNativeError(error); }); }
-      catch (error) { this.#closing = Promise.reject(fromNativeError(error)); }
+      this.#closing = true;
+      const { resolve, reject } = this.#closed;
+      try { this.#native.close().then(resolve, error => reject(fromNativeError(error))); }
+      catch (error) { reject(fromNativeError(error)); }
     }
-    return this.#closing;
+    return this.#closed.promise;
   }
   [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }
