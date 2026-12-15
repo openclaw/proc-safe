@@ -46,9 +46,12 @@ describe("cold startup observation", () => {
       const observed = observeStartup("fixture", [], {
         spawnChild: () => child, timeoutMs: 5000, sampleDelayMs: 0,
         sample: async () => {
-          child.emit("error", error);
-          setImmediate(() => child.emit("exit", 37, null));
-          throw error;
+          try {
+            child.emit("error", error);
+            throw error;
+          } finally {
+            setImmediate(() => child.emit("exit", 37, null));
+          }
         },
       });
       child.emit("spawn");
