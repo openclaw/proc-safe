@@ -10,6 +10,12 @@ export function resolveNpmCli() {
   ];
   if (process.platform !== "win32") {
     try {
+      // Some Node installations keep only an npm symlink beside the selected node.
+      candidates.push(realpathSync(join(dirname(process.execPath), "npm")));
+    } catch {
+      // A Node distribution can omit the sibling executable.
+    }
+    try {
       candidates.push(realpathSync(execFileSync("which", ["npm"], { encoding: "utf8" }).trim()));
     } catch {
       // The standard bundled paths remain valid on supported non-Windows Node installations.
