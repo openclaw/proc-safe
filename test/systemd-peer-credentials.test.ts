@@ -89,6 +89,25 @@ test("credential observation failures close the newly acquired connection", asyn
   expect(close).toHaveBeenCalledTimes(1);
 });
 
+test("failed connection cleanup preserves the peer error and both causes", async () => {
+  const peer = new Error("access-denied: peer-uid-mismatch[1001,1002]");
+  const cleanup = new Error("operation-failed: close");
+  const closes = [vi.fn(async () => { throw cleanup; }), vi.fn(() => { throw cleanup; })];
+  for (const close of closes) {
+    connect.mockResolvedValueOnce({ peerPid: 73, get peerUid() { throw peer; }, close });
+    const failure = SystemdBus.connectPrivatePeer("unix:path=/fixture", { timeoutMs: 1000 });
+    await expect(failure).rejects.toMatchObject({
+      code: "access-denied", message: peer.message,
+      details: { reason: "peer-uid-mismatch", expectedUid: 1001, actualUid: 1002 },
+      cause: expect.any(AggregateError),
+    });
+    const error = await failure.catch(e => e);
+    expect(error.cause.errors[0]).toBe(peer);
+    expect(error.cause.errors[1]).toBe(cleanup);
+    expect(close).toHaveBeenCalledTimes(1);
+  }
+});
+
 test("an out-of-range Linux peer PID closes the connection before reading its UID", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   const uid = vi.fn(() => 1001);

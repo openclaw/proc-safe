@@ -110,7 +110,14 @@ export class SystemdBus implements AsyncDisposable {
         Object.freeze(bus);
         return bus;
       } catch (error) {
-        await native.close();
+        try { await native.close(); }
+        catch (closeError) {
+          const setup = fromNativeError(error);
+          throw new ProcSafeError(setup.code, setup.message, {
+            details: setup.details,
+            cause: new AggregateError([error, closeError], "systemd connection setup and cleanup failed"),
+          });
+        }
         throw error;
       }
     } catch (error) { throw fromNativeError(error); }

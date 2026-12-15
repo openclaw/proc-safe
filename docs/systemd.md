@@ -145,6 +145,10 @@ a bound on libsystemd's receive buffer or a D-Bus wire-size measurement. Exceedi
 it throws `"incomplete"` and discards the entire result. It applies to properties
 and method replies; it is unused when connecting.
 
+If connection setup and cleanup both fail, the rejection preserves the setup error code,
+message and details. Its `cause` is an `AggregateError` containing the setup and close
+failures in that order.
+
 Connections are frozen objects. `close()` immediately rejects new submissions,
 drains already submitted native work, and then closes the bus through its native
 owner. Repeated close/disposal joins the same completion. Garbage collection or
