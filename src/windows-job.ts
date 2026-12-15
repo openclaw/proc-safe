@@ -7,7 +7,7 @@ import type { ProcessIdentity } from "./identity.js";
 import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
-import { readInput } from "./options.js";
+import { readInput, readOption } from "./options.js";
 import { getNativeBinding, validatePid } from "./native.js";
 
 export type WindowsJobSpawnOptions = {
@@ -161,6 +161,12 @@ export class WindowsJobChild implements Disposable {
   [Symbol.dispose](): void { this.close(); }
 }
 
+function validatePinOptions(value: unknown, label: string): void {
+  if (value !== undefined && (value === null || (typeof value !== "object" && typeof value !== "function"))) {
+    throw new ProcSafeError("invalid-argument", `${label} must be an object`);
+  }
+}
+
 export class PinnedProcess implements Disposable {
   private constructor(native: NativePinnedProcess, token: symbol) {
     if (token !== key) throw new ProcSafeError("invalid-argument", "use PinnedProcess.open");
@@ -169,22 +175,20 @@ export class PinnedProcess implements Disposable {
   static open(pid: number, options?: { expect?: { imagePath?: string; startTimeMicros?: number }; access?: "observe" | "lifetime-owner" | "job-member" }): PinnedProcess | null {
     const native = binding();
     validatePid(pid);
-    if (options !== undefined) {
-      if (options === null || (typeof options !== "object" && typeof options !== "function")) {
-        throw new ProcSafeError("invalid-argument", "pin options must be an object");
-      }
-      if (readInput("pin option names", () => "imagePath" in options || "startTimeMicros" in options)) {
-        throw new ProcSafeError("invalid-argument", "pin identity expectations belong in options.expect");
-      }
+    validatePinOptions(options, "pin options");
+    if (options !== undefined && readInput("pin option names", () => "imagePath" in options || "startTimeMicros" in options)) {
+      throw new ProcSafeError("invalid-argument", "pin identity expectations belong in options.expect");
     }
-    const expect = options?.expect;
-    const access = options?.access ?? "observe";
+    const expect = readOption(options, "expect");
+    validatePinOptions(expect, "pin expectations");
+    const requestedAccess = readOption(options, "access");
+    const access = requestedAccess === undefined ? "observe" : requestedAccess;
     if (access !== "observe" && access !== "lifetime-owner" && access !== "job-member") {
       throw new ProcSafeError("invalid-argument", "access must be observe, lifetime-owner, or job-member");
     }
-    const imagePath = expect?.imagePath;
+    const imagePath = readOption(expect, "imagePath");
     if (imagePath !== undefined) nativeText(imagePath, "imagePath");
-    const startTimeMicros = expect?.startTimeMicros;
+    const startTimeMicros = readOption(expect, "startTimeMicros");
     if (startTimeMicros !== undefined && (!Number.isSafeInteger(startTimeMicros) || startTimeMicros < 0)) {
       throw new ProcSafeError("invalid-argument", "startTimeMicros must be a nonnegative safe integer");
     }

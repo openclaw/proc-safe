@@ -76,8 +76,9 @@ generations can match the same image and reported birth at the available precisi
 After acquisition the retained handle continues to name the opened object. Only a proven missing process
 returns null. Put expectations in `options.expect`. A top-level `imagePath` or
 `startTimeMicros` throws `invalid-argument` before the native process is opened,
-including when nested expectations are also present. Image/ancestry selection and authorization
-policy remain in the caller.
+including when nested expectations are also present. If supplied, `expect` must be an object
+with optional identity fields. A throwing option getter raises `operation-failed` with the
+original cause. Image/ancestry selection and authorization policy remain in the caller.
 
 Choose `options.access` for the intended operation; it defaults to `"observe"` and is
 available as the readonly `access` property. Each pin requests exactly these process rights:

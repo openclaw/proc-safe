@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reject misplaced Windows pin identity expectations before opening the PID. Move top-level `imagePath` and `startTimeMicros` fields into `options.expect`.
+- Reject misplaced Windows pin identity expectations before opening the PID. Move top-level `imagePath` and `startTimeMicros` fields into `options.expect`. Malformed expectation objects and null access modes are rejected. Throwing pin option getters retain their cause.
 
 - Wait for an already-started package verification when its paired callback throws synchronously, before release tooling returns the error.
 

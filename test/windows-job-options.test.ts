@@ -96,6 +96,36 @@ test("pins accept structural option objects with nested expectations", () => {
   }
 });
 
+test("pins reject malformed nested expectations and access before acquisition", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  openPinnedProcess.mockClear();
+  const later = vi.fn();
+  for (const value of [null, "expected.exe", 12, true, Symbol("image")]) {
+    // @ts-expect-error JavaScript callers can supply a malformed expectation
+    expect(() => PinnedProcess.open(21, { expect: value, get access() { later(); return "observe" as const; } }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+  // @ts-expect-error null is not a pin access mode
+  expect(() => PinnedProcess.open(21, { access: null })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  expect(later).not.toHaveBeenCalled();
+  expect(openPinnedProcess).not.toHaveBeenCalled();
+});
+
+test("pins preserve the cause when an option getter fails", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  openPinnedProcess.mockClear();
+  const cause = new Error("access-denied: caller exception");
+  const fail = (): never => { throw cause; };
+  for (const options of [
+    { get expect() { return fail(); } }, { get access() { return fail(); } },
+    { expect: { get imagePath() { return fail(); } } }, { expect: { get startTimeMicros() { return fail(); } } },
+  ]) {
+    expect(() => PinnedProcess.open(21, options))
+      .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  }
+  expect(openPinnedProcess).not.toHaveBeenCalled();
+});
+
 test("Job creation rejects nonboolean breakaway permission", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   // @ts-expect-error runtime validation for JavaScript callers
