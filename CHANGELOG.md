@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reject malformed Unicode in Windows test-support spawn paths and arguments before native conversion can change the selected executable or child inputs.
+- Reject malformed Unicode paths and arguments and invalid argument counts before launching a Windows test-support child.
 
 - Verify every release archive's embedded package name and version before starting platform publication.
 

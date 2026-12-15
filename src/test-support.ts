@@ -29,6 +29,9 @@ export function spawnRawWithoutConsole(options: {
   if (requested !== undefined) {
     if (!Array.isArray(requested)) throw new ProcSafeError("invalid-argument", "fixture args must be an array");
     const count = requested.length;
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+      throw new ProcSafeError("invalid-argument", "invalid fixture argument count");
+    }
     for (let index = 0; index < count; index++) {
       const value = requested[index];
       if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "invalid fixture argument");

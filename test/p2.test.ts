@@ -20,6 +20,14 @@ test("raw spawn rejects text that changes during native encoding", () => {
     }
   }
 });
+test.each([-1, 1.5, NaN, Infinity, 0x100000000])("raw spawn rejects invalid array length %s before reading slots", length => {
+  const args = new Proxy<string[]>([], { get(_target, key) {
+    if (key === "length") return length;
+    throw new Error("unexpected argument access");
+  } });
+  expect(() => spawnRawWithoutConsole({ executable: "fixture", args }))
+    .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+});
 test("raw spawn rejects a missing argument before platform or native access", () => {
   expect(() => spawnRawWithoutConsole({ executable: "node", args: new Array<string>(1) }))
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
