@@ -82,13 +82,13 @@ describe("append-release-proof", () => {
     await expect(readFile(files.notesPath, "utf8")).resolves.toBe("# Release\n");
   });
 
-  it("waits for started verification when the next verifier throws synchronously", async () => {
+  it.each(["synchronous startup", "asynchronous rejection"])("drains the active verifier after %s failure", async kind => {
     let release!: () => void;
-    const first = new Promise<void>(resolve => { release = resolve; });
+    const active = new Promise<void>(resolve => { release = resolve; });
     const failure = new Error("could not start verification");
-    const verifyPackage = vi.fn()
-      .mockImplementationOnce(() => first)
-      .mockImplementationOnce(() => { throw failure; });
+    const verifyPackage = kind === "synchronous startup"
+      ? vi.fn().mockReturnValueOnce(active).mockImplementationOnce(() => { throw failure; })
+      : vi.fn().mockRejectedValueOnce(failure).mockReturnValueOnce(active);
     const appendFile = vi.fn();
     const verification = appendReleaseProof({
       manifestPath: "manifest.json", notesPath: "notes.md", repository: "example/project", runId: "1",
