@@ -23,7 +23,12 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
       ["Process", "(sus)", ["unit", 4294967295, "process"]],
       ["Exec", "a(sasbttttuii)", [["/fixture", ["a", "b"], false, 1n, 2n, 3n, 18446744073709551615n, 4294967295, -2147483648, 2147483647]]],
     ]) same(await bus.getProperty(at(name), signature, options), expected);
-    same(await bus.call(at("Echo"), [{ type: "s", value: "echo" }], options), ["echo"]);
+    let targetReads = 0;
+    let timeoutReads = 0;
+    const echoTarget = { ...at("Echo"), get member() { return ++targetReads === 1 ? "Echo" : "Nothing"; } };
+    const callOptions = { get timeoutMs() { return ++timeoutReads === 1 ? 2000 : 0; } };
+    same(await bus.call(echoTarget, [{ type: "s", value: "echo" }], callOptions), ["echo"]);
+    same([targetReads, timeoutReads], [1, 1]);
     same(await bus.call(at("Big"), [], options), [18446744073709551615n]);
     same(await bus.call(at("Nothing"), [], options), []);
     same(await bus.call(at("Scalars"), [

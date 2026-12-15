@@ -49,16 +49,19 @@ function invalid(message: string): never { throw new ProcSafeError("invalid-argu
 function text(value: string, name: string): void {
   if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
 }
-function validateOptions(value: SystemdCallOptions): number {
-  if (!value || !Number.isFinite(value.timeoutMs) || value.timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
+function validateOptions(value: SystemdCallOptions) {
+  const timeoutMs = value?.timeoutMs;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
   const budget = value.replyBudgetBytes ?? 1024 * 1024;
   if (!Number.isSafeInteger(budget) || budget < 1) invalid("replyBudgetBytes must be a positive safe integer");
-  return budget;
+  return { timeoutMs, budget };
 }
-function validateTarget(value: SystemdTarget): void {
+function validateTarget(value: SystemdTarget) {
   if (!value) invalid("target is required");
-  text(value.path, "path"); text(value.interface, "interface"); text(value.member, "member");
-  if (value.destination !== undefined) text(value.destination, "destination");
+  const { path, interface: iface, member, destination } = value;
+  text(path, "path"); text(iface, "interface"); text(member, "member");
+  if (destination !== undefined) text(destination, "destination");
+  return [destination, path, iface, member] as const;
 }
 const signatures = new Set<string>(["s", "o", "u", "i", "t", "b", "(sb)", "(sus)", "(sasbttttuii)"].flatMap(s => [s, `a${s}`]));
 
@@ -74,12 +77,13 @@ export class SystemdBus implements AsyncDisposable {
   }
 
   static async #connect(mode: string, address: string, options: SystemdConnectOptions): Promise<SystemdBus> {
-    validateOptions(options); text(address, mode === "machine" ? "machine" : "address");
+    const { timeoutMs } = validateOptions(options);
+    text(address, mode === "machine" ? "machine" : "address");
     if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "systemd is supported only on Linux");
     const connect = getNativeBinding()?.connectSystemd;
     if (!connect) throw new ProcSafeError("helper-unavailable", "native systemd support is unavailable");
     try {
-      const native = await connect(mode, address, options.timeoutMs);
+      const native = await connect(mode, address, timeoutMs);
       const bus = new SystemdBus(constructorKey, native);
       if (mode === "private" || mode === "user") {
         if (!Number.isInteger(native.peerPid) || native.peerPid! <= 0 || !Number.isInteger(native.peerUid) || native.peerUid! < 0 || native.peerUid! >= 0xffffffff) {
@@ -109,15 +113,17 @@ export class SystemdBus implements AsyncDisposable {
 
   getProperty<Signature extends SystemdSignature>(target: SystemdTarget, signature: Signature, options: SystemdCallOptions): Promise<SystemdValueFor<Signature>>;
   async getProperty(target: SystemdTarget, signature: SystemdSignature, options: SystemdCallOptions): Promise<SystemdValue> {
-    const budget = validateOptions(options); validateTarget(target);
+    const { timeoutMs, budget } = validateOptions(options);
+    const address = validateTarget(target);
     if (!signatures.has(signature)) invalid("unsupported property signature");
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
-    try { return await this.#native.getProperty(target.destination, target.path, target.interface, target.member, signature, options.timeoutMs, budget); }
+    try { return await this.#native.getProperty(...address, signature, timeoutMs, budget); }
     catch (error) { throw fromNativeError(error); }
   }
 
   async call(target: SystemdTarget, args: readonly SystemdArg[], options: SystemdCallOptions): Promise<SystemdValue> {
-    const budget = validateOptions(options); validateTarget(target);
+    const { timeoutMs, budget } = validateOptions(options);
+    const address = validateTarget(target);
     if (!Array.isArray(args)) invalid("args must be an array");
     const encoded = args.map(arg => {
       if (!arg) invalid("invalid systemd argument");
@@ -137,7 +143,7 @@ export class SystemdBus implements AsyncDisposable {
       return { type: arg.type, value: String(arg.value) };
     });
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
-    try { return await this.#native.call(target.destination, target.path, target.interface, target.member, encoded, options.timeoutMs, budget); }
+    try { return await this.#native.call(...address, encoded, timeoutMs, budget); }
     catch (error) { throw fromNativeError(error); }
   }
 
