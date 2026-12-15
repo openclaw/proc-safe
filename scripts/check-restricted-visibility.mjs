@@ -31,6 +31,8 @@ try {
     if (preflight.status !== 0) {
       console.log(JSON.stringify({ proof: "restricted-visibility", platform: "linux", available: false, reason: "private mount namespace unavailable", diagnostic: preflight.stderr?.trim() }));
     } else {
+      execFileSync("sudo", ["-n", "unshare", "--mount", "--propagation", "private",
+        process.execPath, join(workspace, "scripts", "linux-proc-mount-proof.mjs")], { cwd: workspace, env, stdio: "inherit" });
       const namespace = ["--mount", "--pid", "--fork"];
       for (const mode of ["inherited", "matched"]) {
         const mount = mode === "matched" ? ["--mount-proc"] : [];

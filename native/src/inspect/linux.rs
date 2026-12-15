@@ -21,19 +21,22 @@ fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_at(directory: &File, name: &CStr) -> Result<Vec<u8>> {
+fn read_at(root: &File, directory: &File, name: &CStr) -> Result<Vec<u8>> {
     bounded_read(
-        procfs::open_at(directory, name, libc::O_RDONLY | libc::O_NOFOLLOW).map_err(io)?,
+        procfs::open_at(root, directory, name, libc::O_RDONLY | libc::O_NOFOLLOW)
+            .map_err(procfs::observation_error)?,
         IMAGE_LIMIT,
     )
 }
 
-fn executable(directory: &File) -> Result<String> {
+fn executable(root: &File, directory: &File) -> Result<String> {
+    let link = procfs::open_at(root, directory, c"exe", libc::O_PATH | libc::O_NOFOLLOW)
+        .map_err(procfs::observation_error)?;
     let mut bytes = vec![0; LINK_LIMIT];
     let length = unsafe {
         libc::readlinkat(
-            directory.as_raw_fd(),
-            c"exe".as_ptr(),
+            link.as_raw_fd(),
+            c"".as_ptr(),
             bytes.as_mut_ptr().cast(),
             bytes.len(),
         )
@@ -120,16 +123,16 @@ fn start_ticks(bytes: &[u8], pid: u32) -> Result<u64> {
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs start ticks"))
 }
 
-fn observe(directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand> {
-    let before = start_ticks(&read_at(directory, c"stat")?, pid)?;
-    let executable = executable(directory)?;
-    let argv = arguments(&read_at(directory, c"cmdline")?)?;
+fn observe(root: &File, directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand> {
+    let before = start_ticks(&read_at(root, directory, c"stat")?, pid)?;
+    let executable = executable(root, directory)?;
+    let argv = arguments(&read_at(root, directory, c"cmdline")?)?;
     let environment = if keys.is_empty() {
         Vec::new()
     } else {
-        environment(&read_at(directory, c"environ")?, keys)?
+        environment(&read_at(root, directory, c"environ")?, keys)?
     };
-    let after = start_ticks(&read_at(directory, c"stat")?, pid)?;
+    let after = start_ticks(&read_at(root, directory, c"stat")?, pid)?;
     if before != after {
         return Err(failure(
             "incomplete",
@@ -152,6 +155,7 @@ pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
     let name = std::ffi::CString::new(pid.to_string()).expect("numeric PID");
     let directory = match procfs::open_at(
         &root,
+        &root,
         &name,
         libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
     ) {
@@ -165,10 +169,10 @@ pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
                 )),
             };
         }
-        Err(error) => return Err(io(error)),
+        Err(error) => return Err(procfs::observation_error(error)),
     };
     procfs::check_filesystem(&directory)?;
-    match observe(&directory, pid, keys) {
+    match observe(&root, &directory, pid, keys) {
         Ok(command) => Ok(Some(command)),
         Err(error) => {
             // Absence is only established by the existing identity contract.
@@ -262,7 +266,7 @@ mod tests {
         std::fs::rename(&current, root.join("retained")).unwrap();
         std::fs::create_dir(&current).unwrap();
         std::fs::write(current.join("cmdline"), b"replacement\0").unwrap();
-        let command = observe(&directory, 17, &[]).unwrap();
+        let command = observe(&procfs::root().unwrap(), &directory, 17, &[]).unwrap();
         assert_eq!(command.argv, ["original"]);
         assert_eq!(command.executable, "/original (deleted)");
         // No environ file exists: an empty selection must not open it.
@@ -275,7 +279,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            executable(&directory)
+            executable(&procfs::root().unwrap(), &directory)
                 .unwrap_err()
                 .reason
                 .starts_with("layout-mismatch:")
@@ -292,7 +296,15 @@ mod tests {
         let directory = File::open(format!("/proc/{pid}")).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(procfs::open_at(&directory, c"stat", libc::O_RDONLY | libc::O_NOFOLLOW).is_err());
-        assert!(observe(&directory, pid, &[]).is_err());
+        assert!(
+            procfs::open_at(
+                &procfs::root().unwrap(),
+                &directory,
+                c"stat",
+                libc::O_RDONLY | libc::O_NOFOLLOW
+            )
+            .is_err()
+        );
+        assert!(observe(&procfs::root().unwrap(), &directory, pid, &[]).is_err());
     }
 }

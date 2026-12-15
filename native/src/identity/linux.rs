@@ -141,7 +141,7 @@ pub(crate) fn read_from(root: &File, pid: u32) -> Result<Option<ProcessIdentity>
                 "live process has no readable procfs identity",
             ));
         }
-        Err(error) => return Err(io(error)),
+        Err(error) => return Err(procfs::observation_error(error)),
     };
     let after = boot_epoch_bounds()?;
     let prefix = format!("{pid} (");

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject bind-mounted process data that could substitute another process's command or stat record on Linux.
+
 - Reject Linux identity and command lookups when procfs uses an ancestor PID namespace. Check missing-process visibility on the mount used for the lookup.
 
 - Keep a Linux process live in identity results while another thread survives its thread-group leader.

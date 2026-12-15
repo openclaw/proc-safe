@@ -26,7 +26,7 @@ NUL nor `=`. Windows drive-directory pseudo-variables (`=C:`) are excluded by th
 No service marker, owner classification, or application policy is implied.
 
 Linux checks the PID namespace of its procfs mount and reads through one retained process directory, so a reused PID cannot
-mix another process's data into the observation. Both command and environment images
+mix another process's data into the observation. A separately mounted command or stat file produces `incomplete`. Kernels predating `openat2` use descriptor mount IDs from the calling thread's procfs fdinfo. Both command and environment images
 are bounded to 8 MiB each; exceeding that limit throws `incomplete`. Argument boundaries,
 including empty arguments, are preserved. Non-UTF-8 arguments, executable paths, or
 selected environment values throw `layout-mismatch`; unrelated environment values
