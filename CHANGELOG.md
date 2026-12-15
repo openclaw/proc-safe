@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Keep package checks on the selected npm CLI when they run in a different working directory.
+- Keep package checks on the selected npm CLI file when they run in a different working directory. Skip directories named `npm-cli.js` while locating it.
 
 - Report an unverifiable Linux procfs mount without claiming a mount crossing when its verification records are unreadable.
 

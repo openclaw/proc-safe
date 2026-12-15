@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 function selectedNode() {
@@ -27,13 +27,16 @@ export function resolveNpmCli(node = selectedNode()) {
       // The standard bundled paths remain valid on supported non-Windows Node installations.
     }
   }
-  const npmCli = candidates.find(
-    (candidate) => candidate && basename(candidate) === "npm-cli.js" && existsSync(candidate),
-  );
-  if (!npmCli) {
-    throw new Error("could not resolve npm-cli.js from the current Node installation");
+  for (const candidate of candidates) {
+    if (!candidate || basename(candidate) !== "npm-cli.js") continue;
+    const path = resolve(candidate);
+    try {
+      if (statSync(path).isFile()) return path;
+    } catch {
+      // An unavailable candidate does not preclude a bundled npm CLI.
+    }
   }
-  return resolve(npmCli);
+  throw new Error("could not resolve npm-cli.js from the current Node installation");
 }
 
 export function runNpm(args, options = {}) {

@@ -44,6 +44,23 @@ test("a relative npm CLI stays with the caller when the child changes directory"
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("a directory named npm-cli.js falls through to the bundled CLI file", () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-npm-file-"));
+  try {
+    const decoy = join(directory, "npm-cli.js");
+    mkdirSync(decoy);
+    writeFileSync(join(decoy, "index.js"), "console.log('directory')");
+    const bundled = join(directory, "lib", "node_modules", "npm", "bin", "npm-cli.js");
+    mkdirSync(dirname(bundled), { recursive: true });
+    writeFileSync(bundled, "console.log('bundled')");
+    const helper = new URL("../scripts/npm-cli.mjs", import.meta.url).href;
+    const result = execFileSync("node", ["--input-type=module", "-e",
+      `import { resolveNpmCli } from ${JSON.stringify(helper)}; console.log(resolveNpmCli(process.argv[1]));`,
+      join(directory, "bin", "node")], { env: { ...process.env, npm_execpath: decoy }, encoding: "utf8" });
+    expect(result.trim()).toBe(bundled);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("a Bun caller inspects archives with npm from the separate Node installation", async () => {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-archive-npm-"));
   try {
