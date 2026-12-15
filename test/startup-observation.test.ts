@@ -101,6 +101,14 @@ describe("cold startup observation", () => {
     expect(formatCallGraph("Call graph:\n" + "frame".repeat(10000))?.length).toBeLessThanOrEqual(32768);
   });
 
+  it("requires one call graph heading on its own line", () => {
+    const header = "Process: fixture Call graph: [42]\nParent Process: fixture-parent";
+    expect(formatCallGraph(header)).toBeNull();
+    expect(formatCallGraph(header + "\nCall graph:\n  frame\nBinary Images:\nimage")).toBe("\n  frame");
+    expect(formatCallGraph("Call graph: \t\r\n  frame\r\nBinary Images:")).toBe("\r\n  frame\r");
+    expect(formatCallGraph("Call graph:\nfirst\nCall graph:\nsecond")).toBeNull();
+  });
+
   it("keeps termination timers after post-spawn errors until actual exit", async () => {
     vi.useFakeTimers();
     try {

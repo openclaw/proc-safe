@@ -79,9 +79,9 @@ export async function sampleStartup(pid, directory, collect = collectSample) {
 }
 
 export function formatCallGraph(text) {
-  const start = text.indexOf("Call graph:");
-  if (start < 0) return null;
-  const graph = text.slice(start + "Call graph:".length).split(/\n(?:Binary Images:|Total number in stack)/)[0];
+  const sections = text.split(/(?:^|\n)Call graph:[ \t]*(?=\r?\n|$)/, 3);
+  if (sections.length !== 2) return null;
+  const graph = sections[1].split(/\n(?:Binary Images:|Total number in stack)/)[0];
   const lines = graph.split("\n").slice(0, 160);
   return lines.map(line => /[\\/]/.test(line)
     ? `${line.match(/^\s*/)[0]}<path-bearing frame omitted>` : line).join("\n").slice(0, 32768);

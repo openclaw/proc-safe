@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep process headers out of macOS startup diagnostics when a process name contains the call graph marker.
+
 - Preserve the observed child exit when a startup sampler rejects with an unreadable error code.
 
 - Keep package checks on the selected npm CLI file when they run in a different working directory. Archive checks find bundled dependencies through linked npm installations and skip directories named `npm-cli.js`.
