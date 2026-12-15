@@ -25,7 +25,16 @@ function observe({ pid, parentPid, state }) {
   assert.ok(rootIdentity, "the readable launchd kernel record must retain its identity");
   assert.deepEqual(root.identity, rootIdentity);
   assert.ok(root.state);
-  const selected = listProcesses({ timeoutMs: 5000, pids: [pid, pid] });
+  let selectionReads = 0;
+  let commandReads = 0;
+  const selected = listProcesses({
+    timeoutMs: 5000,
+    get pids() { return ++selectionReads === 1 ? [pid, pid] : [parentPid]; },
+    get includeCommand() { return ++commandReads !== 1; },
+  });
+  assert.equal(selectionReads, 1);
+  assert.equal(commandReads, 1);
+  assert.ok(selected.every(row => row.command === undefined));
   if (state === "gone") {
     assert.equal(readProcessIdentity(pid), null);
     assert.deepEqual(selected, []);

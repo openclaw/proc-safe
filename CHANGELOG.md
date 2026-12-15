@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep census PID and command selections fixed between validation and native process enumeration.
 - Distinguish Linux traced-child stop notifications from malformed wait results and report when a consuming wait removed one.
 - Preserve queued systemd replies and owner-disconnect errors when a receiver resumes at its deadline.
 - Report a standard D-Bus `TimedOut` reply as `timeout` and preserve its remote error name.

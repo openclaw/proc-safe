@@ -64,13 +64,18 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
 export function listProcesses(options: { timeoutMs: number; includeCommand?: boolean; pids?: readonly number[] }): ProcessSnapshot[] {
   const start = performance.now();
   const timeoutMs = options?.timeoutMs;
+  const includeCommand = options?.includeCommand;
   if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0
-    || (options.includeCommand !== undefined && typeof options.includeCommand !== "boolean")) {
+    || (includeCommand !== undefined && typeof includeCommand !== "boolean")) {
     throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite; includeCommand must be boolean");
   }
-  if (options.pids !== undefined) {
-    if (!Array.isArray(options.pids)) throw new ProcSafeError("invalid-argument", "pids must be an array of platform PIDs");
-    for (const pid of options.pids) validatePid(pid);
+  const requested = options.pids;
+  let pids: number[] | undefined;
+  if (requested !== undefined) {
+    if (!Array.isArray(requested)) throw new ProcSafeError("invalid-argument", "pids must be an array of platform PIDs");
+    const selected = new Set<number>();
+    for (const pid of requested) { validatePid(pid); selected.add(pid); }
+    pids = [...selected];
   }
   if (!censusSupported()) {
     throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
@@ -78,7 +83,7 @@ export function listProcesses(options: { timeoutMs: number; includeCommand?: boo
   const query = getNativeBinding()?.listProcesses;
   if (!query) throw new ProcSafeError("helper-unavailable", "native process census is unavailable");
   try {
-    const rows = query(timeoutMs, options.includeCommand ?? false, options.pids === undefined ? undefined : [...new Set(options.pids)]).map(row => Object.freeze({
+    const rows = query(timeoutMs, includeCommand ?? false, pids).map(row => Object.freeze({
       pid: row.pid,
       owner: row.owner,
       ...(row.parentPid === undefined ? {} : { parentPid: row.parentPid }),
