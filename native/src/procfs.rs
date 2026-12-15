@@ -13,7 +13,12 @@ use std::{
 
 pub(crate) struct View {
     root: File,
-    fdinfo: OnceCell<File>,
+    thread: OnceCell<ThreadPaths>,
+}
+
+struct ThreadPaths {
+    directory: File,
+    fdinfo: File,
 }
 
 impl std::ops::Deref for View {
@@ -75,8 +80,8 @@ fn original_entry(parent: &File, name: &CStr, flags: libc::c_int) -> IoResult<Fi
     }
 }
 
-fn thread_fdinfo(root: &View) -> IoResult<&File> {
-    if let Some(file) = root.fdinfo.get() {
+fn thread_paths(root: &View) -> IoResult<&ThreadPaths> {
+    if let Some(file) = root.thread.get() {
         return Ok(file);
     }
     let link = original_entry(root, c"thread-self", libc::O_PATH)?;
@@ -112,7 +117,10 @@ fn thread_fdinfo(root: &View) -> IoResult<&File> {
     let tasks = original_entry(&process, c"task", dir)?;
     let thread = original_entry(&tasks, &numeric(tid)?, dir)?;
     let info = original_entry(&thread, c"fdinfo", dir)?;
-    Ok(root.fdinfo.get_or_init(|| info))
+    Ok(root.thread.get_or_init(|| ThreadPaths {
+        directory: thread,
+        fdinfo: info,
+    }))
 }
 
 // Authenticate the fdinfo directory and the individual record before using it
@@ -120,7 +128,8 @@ fn thread_fdinfo(root: &View) -> IoResult<&File> {
 fn mount_id(root: &View, file: &File) -> IoResult<u64> {
     let name = CString::new(file.as_raw_fd().to_string()).unwrap();
     let mut info = String::new();
-    original_entry(thread_fdinfo(root)?, &name, libc::O_RDONLY)?.read_to_string(&mut info)?;
+    original_entry(&thread_paths(root)?.fdinfo, &name, libc::O_RDONLY)?
+        .read_to_string(&mut info)?;
     info.lines()
         .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EXDEV))
@@ -156,12 +165,40 @@ pub(crate) fn open_at(
     if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
         return Err(error);
     }
-    let file = raw_open_at(directory, name, flags | libc::O_NONBLOCK)?;
+    let (base, path) = match name.to_bytes().strip_prefix(b"thread-self/") {
+        Some(tail) => (
+            &thread_paths(root).map_err(|_| crossed_mount())?.directory,
+            tail,
+        ),
+        None => (directory, name.to_bytes()),
+    };
+    legacy_open(root, base, path, flags)
+}
+
+fn legacy_open(root: &View, directory: &File, path: &[u8], flags: libc::c_int) -> IoResult<File> {
+    let mut parts = path.splitn(2, |&b| b == b'/');
+    let name = CString::new(parts.next().unwrap_or_default()).expect("component from C string");
+    let tail = parts.next();
+    let open_flags = if tail.is_some() {
+        libc::O_PATH | libc::O_DIRECTORY
+    } else {
+        flags
+    };
+    // Pin and verify each intermediate directory before traversing it. Resolving
+    // a whole path at once could leave and re-enter this mount through a symlink.
+    let file = raw_open_at(
+        directory,
+        &name,
+        open_flags | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    )?;
     let id = |f: &File| mount_id(root, f).map_err(|_| crossed_mount());
     if id(directory)? != id(&file)? {
         return Err(std::io::Error::from_raw_os_error(libc::EXDEV));
     }
-    Ok(file)
+    match tail {
+        Some(rest) => legacy_open(root, &file, rest, flags),
+        None => Ok(file),
+    }
 }
 
 pub(crate) fn observation_error(err: std::io::Error) -> napi::Error {
@@ -210,7 +247,7 @@ pub(crate) fn root() -> Result<View> {
     check_filesystem(&root)?;
     let root = View {
         root,
-        fdinfo: OnceCell::new(),
+        thread: OnceCell::new(),
     };
     // A mount in an ancestor PID namespace can have the same numeric self PID.
     // Its NStgid contains one number for each namespace down to the caller.
@@ -237,4 +274,30 @@ pub(crate) fn root() -> Result<View> {
         "incomplete",
         "procfs does not identify the caller in its PID namespace",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn legacy_traversal_rejects_an_intermediate_symlink_on_the_same_mount() {
+        let tmp = std::env::temp_dir().join(format!("proc-safe-view-{}", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Cleanup(tmp.clone());
+        fs::create_dir(tmp.join("real")).unwrap();
+        fs::write(tmp.join("real/status"), b"other task").unwrap();
+        symlink("real", tmp.join("redirect")).unwrap();
+        let parent = File::open(&tmp).unwrap();
+        let view = root().unwrap();
+        assert!(legacy_open(&view, &parent, b"real/status", libc::O_RDONLY).is_ok());
+        assert!(legacy_open(&view, &parent, b"redirect/status", libc::O_RDONLY).is_err());
+    }
 }
