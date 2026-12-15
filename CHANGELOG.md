@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject Linux identity and command lookups when procfs uses an ancestor PID namespace. Check missing-process visibility on the mount used for the lookup.
+
 - Keep a Linux process live in identity results while another thread survives its thread-group leader.
 
 - Select the same Linux libc target for native builds, installed-package checks and runtime loading when the diagnostic report is inconclusive.

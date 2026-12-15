@@ -1,32 +1,13 @@
 use super::{EnvironmentEntry, ProcessCommand};
 use crate::error::{failure, io};
+use crate::procfs;
 use napi::Result;
-use std::{
-    ffi::CStr,
-    fs::File,
-    io::Read,
-    os::fd::{AsRawFd, FromRawFd},
-};
+use std::{ffi::CStr, fs::File, io::Read, os::fd::AsRawFd};
 
 // Procfs reports zero st_size for these files. Bound bytes read, including one
 // extra byte to distinguish an exact-size image from truncation.
 const IMAGE_LIMIT: usize = 8 * 1024 * 1024;
 const LINK_LIMIT: usize = 64 * 1024;
-
-fn open_at(directory: &File, name: &CStr) -> std::io::Result<File> {
-    let fd = unsafe {
-        libc::openat(
-            directory.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: openat returned a new owned descriptor.
-    Ok(unsafe { File::from_raw_fd(fd) })
-}
 
 fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -41,7 +22,10 @@ fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
 }
 
 fn read_at(directory: &File, name: &CStr) -> Result<Vec<u8>> {
-    bounded_read(open_at(directory, name).map_err(io)?, IMAGE_LIMIT)
+    bounded_read(
+        procfs::open_at(directory, name, libc::O_RDONLY | libc::O_NOFOLLOW).map_err(io)?,
+        IMAGE_LIMIT,
+    )
 }
 
 fn executable(directory: &File) -> Result<String> {
@@ -164,18 +148,16 @@ fn observe(directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand
 pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
     // An open proc PID directory never retargets a reused PID. All process facts
     // below are read relative to this one descriptor, not reconstructed paths.
-    let path = std::ffi::CString::new(format!("/proc/{pid}")).expect("numeric PID");
-    let fd = unsafe {
-        libc::open(
-            path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        let error = std::io::Error::last_os_error();
-        if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) {
-            // Keep identity's restricted-procfs and signal-namespace checks.
-            return match crate::identity::read_process_identity(pid)? {
+    let root = procfs::root()?;
+    let name = std::ffi::CString::new(pid.to_string()).expect("numeric PID");
+    let directory = match procfs::open_at(
+        &root,
+        &name,
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+    ) {
+        Ok(file) => file,
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {
+            return match crate::identity::linux::read_from(&root, pid)? {
                 None => Ok(None),
                 Some(_) => Err(failure(
                     "incomplete",
@@ -183,23 +165,15 @@ pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
                 )),
             };
         }
-        return Err(io(error));
-    }
-    // SAFETY: open returned a new owned descriptor, closed on every exit path.
-    let directory = unsafe { File::from_raw_fd(fd) };
-    let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(directory.as_raw_fd(), filesystem.as_mut_ptr()) } != 0 {
-        return Err(io(std::io::Error::last_os_error()));
-    }
-    if unsafe { filesystem.assume_init() }.f_type != libc::PROC_SUPER_MAGIC as _ {
-        return Err(failure("incomplete", "process directory is not procfs"));
-    }
+        Err(error) => return Err(io(error)),
+    };
+    procfs::check_filesystem(&directory)?;
     match observe(&directory, pid, keys) {
         Ok(command) => Ok(Some(command)),
         Err(error) => {
             // Absence is only established by the existing identity contract.
             // A retained zombie, hidden process or reused PID is not absence.
-            if crate::identity::read_process_identity(pid)?.is_none() {
+            if crate::identity::linux::read_from(&root, pid)?.is_none() {
                 Ok(None)
             } else {
                 Err(error)
@@ -318,7 +292,7 @@ mod tests {
         let directory = File::open(format!("/proc/{pid}")).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(open_at(&directory, c"stat").is_err());
+        assert!(procfs::open_at(&directory, c"stat", libc::O_RDONLY | libc::O_NOFOLLOW).is_err());
         assert!(observe(&directory, pid, &[]).is_err());
     }
 }

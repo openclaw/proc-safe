@@ -25,7 +25,7 @@ and empty values are preserved. Names must be nonempty and contain neither
 NUL nor `=`. Windows drive-directory pseudo-variables (`=C:`) are excluded by this rule.
 No service marker, owner classification, or application policy is implied.
 
-Linux reads procfs through one retained process directory, so a reused PID cannot
+Linux checks the PID namespace of its procfs mount and reads through one retained process directory, so a reused PID cannot
 mix another process's data into the observation. Both command and environment images
 are bounded to 8 MiB each; exceeding that limit throws `incomplete`. Argument boundaries,
 including empty arguments, are preserved. Non-UTF-8 arguments, executable paths, or

@@ -1,53 +1,52 @@
 use super::{ProcessIdentity, identity};
 use crate::error::{failure, io};
+use crate::procfs;
 use napi::Result;
-use std::{fs, os::fd::AsRawFd, sync::OnceLock};
+use std::{ffi::CString, fs::File, os::fd::AsRawFd};
 
-fn visibility_permissive() -> bool {
-    static POLICY: OnceLock<bool> = OnceLock::new();
-    *POLICY.get_or_init(|| {
-        let Ok(mounts) = fs::read_to_string("/proc/self/mountinfo") else {
-            return false;
-        };
-        let Ok(directory) = fs::File::open("/proc") else {
-            return false;
-        };
-        let Ok(fdinfo) = fs::read_to_string(format!("/proc/self/fdinfo/{}", directory.as_raw_fd()))
-        else {
-            return false;
-        };
-        let Some(mount_id) = fdinfo.lines().find_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            (key == "mnt_id").then(|| value.trim())
-        }) else {
-            return false;
-        };
-        let Some(fields) = mounts.lines().find_map(|line| {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            (fields.first() == Some(&mount_id)).then_some(fields)
-        }) else {
-            return false;
-        };
-        let Some(separator) = fields.iter().position(|field| *field == "-") else {
-            return false;
-        };
-        if fields.get(separator + 1) != Some(&"proc") {
-            return false;
-        }
-        let Some(super_options) = fields.get(separator + 3) else {
-            return false;
-        };
-        let Some(mount_options) = fields.get(5) else {
-            return false;
-        };
-        [mount_options, super_options].iter().all(|options| {
-            options
-                .split(',')
-                .all(|option| match option.strip_prefix("hidepid=") {
-                    Some(value) => matches!(value, "0" | "off"),
-                    None => true,
-                })
-        })
+fn visibility_permissive(directory: &File) -> bool {
+    let name = CString::new(format!("thread-self/fdinfo/{}", directory.as_raw_fd())).unwrap();
+    let Ok(mounts) = procfs::read_at(directory, c"thread-self/mountinfo") else {
+        return false;
+    };
+    let Ok(fdinfo) = procfs::read_at(directory, &name) else {
+        return false;
+    };
+    let (Ok(mounts), Ok(fdinfo)) = (std::str::from_utf8(&mounts), std::str::from_utf8(&fdinfo))
+    else {
+        return false;
+    };
+    let Some(mount_id) = fdinfo.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key == "mnt_id").then(|| value.trim())
+    }) else {
+        return false;
+    };
+    let Some(fields) = mounts.lines().find_map(|line| {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        (fields.first() == Some(&mount_id)).then_some(fields)
+    }) else {
+        return false;
+    };
+    let Some(separator) = fields.iter().position(|field| *field == "-") else {
+        return false;
+    };
+    if fields.get(separator + 1) != Some(&"proc") {
+        return false;
+    }
+    let Some(super_options) = fields.get(separator + 3) else {
+        return false;
+    };
+    let Some(mount_options) = fields.get(5) else {
+        return false;
+    };
+    [mount_options, super_options].iter().all(|options| {
+        options
+            .split(',')
+            .all(|option| match option.strip_prefix("hidepid=") {
+                Some(value) => matches!(value, "0" | "off"),
+                None => true,
+            })
     })
 }
 
@@ -116,13 +115,17 @@ fn group_exited(state: &str, threads: Option<&str>) -> Result<bool> {
 }
 
 pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
-    let permissive = visibility_permissive();
+    read_from(&procfs::root()?, pid)
+}
+
+pub(crate) fn read_from(root: &File, pid: u32) -> Result<Option<ProcessIdentity>> {
     let before = boot_epoch_bounds()?;
-    let stat = match fs::read(format!("/proc/{pid}/stat")) {
+    let name = CString::new(format!("{pid}/stat")).expect("numeric PID");
+    let stat = match procfs::read_at(root, &name) {
         Ok(stat) => stat,
         Err(error) if error.raw_os_error() == Some(libc::ESRCH) => return Ok(None),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            if !permissive && pid != unsafe { libc::getpid() } as u32 {
+            if pid != std::process::id() && !visibility_permissive(root) {
                 return Err(super::visibility::denied());
             }
             // Confirm absence if the procfs view and the signal namespace disagree.
