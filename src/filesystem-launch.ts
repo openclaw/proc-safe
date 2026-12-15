@@ -32,25 +32,37 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   if (getNativeModeSetting().mode === "off") {
     throw new ProcSafeError("helper-unavailable", "native proc-safe helpers are disabled");
   }
+  if (!options || typeof options !== "object") {
+    throw new ProcSafeError("invalid-argument", "filesystem launch options are required");
+  }
   const args: string[] = [];
   const addPath = (flag: string, value: string) => {
-    if (!isAbsolute(value) || value.includes("\0")) {
+    if (typeof value !== "string" || !isAbsolute(value) || value.includes("\0")) {
       throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute and contain no NUL");
     }
     args.push(flag, value);
   };
-  for (const path of options.readOnlyPaths) addPath("--read-only", path);
-  for (const path of options.readWritePaths) addPath("--read-write", path);
-  if (options.cwd !== undefined) addPath("--cwd", options.cwd);
-  for (const [key, value] of Object.entries(options.env ?? {})) {
-    if (!key || key.includes("=") || key.includes("\0") || value.includes("\0")) {
+  const addPaths = (flag: string, paths: readonly string[]) => {
+    if (!Array.isArray(paths)) throw new ProcSafeError("invalid-argument", "filesystem grants must be arrays of paths");
+    for (const path of paths) addPath(flag, path);
+  };
+  addPaths("--read-only", options.readOnlyPaths);
+  addPaths("--read-write", options.readWritePaths);
+  const cwd = options.cwd;
+  if (cwd !== undefined) addPath("--cwd", cwd);
+  const env = options.env ?? {};
+  if (typeof env !== "object" || Array.isArray(env)) throw new ProcSafeError("invalid-argument", "filesystem launch env must be an object");
+  for (const [key, value] of Object.entries(env)) {
+    if (!key || key.includes("=") || key.includes("\0") || typeof value !== "string" || value.includes("\0")) {
       throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and no NUL");
     }
     args.push("--env", `${key}=${value}`);
   }
   addPath("--", options.executable);
-  for (const value of options.args ?? []) {
-    if (value.includes("\0")) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must contain no NUL");
+  const argv = options.args ?? [];
+  if (!Array.isArray(argv)) throw new ProcSafeError("invalid-argument", "filesystem launch args must be an array");
+  for (const value of argv) {
+    if (typeof value !== "string" || value.includes("\0")) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must contain no NUL");
     args.push(value);
   }
   const { packageName } = getNativeDiagnostic();
