@@ -1,19 +1,28 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const { openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
+const { createWindowsJob, openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
+  createWindowsJob: vi.fn(),
   openPinnedProcess: vi.fn(() => null),
   spawnJobChild: vi.fn(() => ({})),
 }));
 vi.mock("../src/native.js", async importOriginal => ({
   ...await importOriginal<typeof import("../src/native.js")>(),
   getNativeBinding: () => ({
-    createWindowsJob: () => ({ spawn: spawnJobChild }), openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
+    createWindowsJob: (...args: unknown[]) => { createWindowsJob(...args); return { spawn: spawnJobChild }; }, openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
   }),
 }));
 import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 afterEach(() => Object.defineProperty(process, "platform", platform));
+
+test("job creation uses the first observed job name", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const name = vi.fn().mockReturnValueOnce("expected").mockReturnValue("other");
+  WindowsJob.create({ get name() { return name(); } });
+  expect(createWindowsJob).toHaveBeenLastCalledWith("expected", true, false);
+  expect(name).toHaveBeenCalledTimes(1);
+});
 
 test("Job creation rejects nonboolean breakaway permission", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
