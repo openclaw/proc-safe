@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { releaseArchive } from "./fixtures/release-archive.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,29 +12,20 @@ import {
 
 const temporaryDirectories: string[] = [];
 
-async function releaseArtifact(
-  bytes = Buffer.from("validated tarball bytes"),
-  overrides: Record<string, unknown> = {},
-) {
+async function releaseArtifact(overrides: Record<string, unknown> = {}) {
   const directory = await mkdtemp(join(tmpdir(), "proc-safe-publish-test-"));
   temporaryDirectories.push(directory);
-  const filename = "openclaw-proc-safe-9.9.9.tgz";
-  const integrity = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
-  await writeFile(join(directory, filename), bytes);
+  const archive = await releaseArchive(directory, "@openclaw/proc-safe", "9.9.9");
   await writeFile(
     join(directory, "manifest.json"),
     `${JSON.stringify([
       {
-        name: "@openclaw/proc-safe",
-        version: "9.9.9",
-        filename,
-        integrity,
-        size: bytes.length,
+        ...archive,
         ...overrides,
       },
     ])}\n`,
   );
-  return { bytes, directory, filename, integrity };
+  return { ...archive, directory };
 }
 
 afterEach(async () => {
@@ -54,15 +45,25 @@ describe("publish-or-verify", () => {
   });
 
   it("rejects artifact size mismatches and paths escaping the artifact directory", async () => {
-    const wrongSize = await releaseArtifact(undefined, { size: 1 });
+    const wrongSize = await releaseArtifact({ size: 1 });
     expect(() => loadReleaseArtifact("@openclaw/proc-safe", wrongSize.directory)).toThrow(
       "artifact size does not match release manifest",
     );
 
-    const escaped = await releaseArtifact(undefined, { filename: "../outside.tgz" });
+    const escaped = await releaseArtifact({ filename: "../outside.tgz" });
     expect(() => loadReleaseArtifact("@openclaw/proc-safe", escaped.directory)).toThrow(
       "release artifact escapes artifacts directory",
     );
+  });
+
+  it("rejects a mismatched embedded version before registry verification", async () => {
+    const artifact = await releaseArtifact({ version: "9.9.8" });
+    const verifyPackage = vi.fn();
+    const spawnNpm = vi.fn();
+    await expect(publishOrVerify({ packageName: artifact.name, artifactsDir: artifact.directory,
+      verifyPackage, spawnNpm })).rejects.toThrow("version");
+    expect(verifyPackage).not.toHaveBeenCalled();
+    expect(spawnNpm).not.toHaveBeenCalled();
   });
 
   it("publishes the exact validated tarball after a missing-version result", async () => {

@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runNpm } from "./npm-cli.mjs";
+import { normalizePackResult } from "./npm-pack-result.mjs";
 import {
   REGISTRY_RETRY_DELAYS_MS,
   sha512Integrity,
@@ -38,6 +40,9 @@ export function loadReleaseArtifact(packageName, artifactsDirectory) {
     throw new Error(`${packageName}@${artifact.version} artifact size does not match release manifest`);
   }
 
+  const description = runNpm(["pack", "--dry-run", "--json", "--ignore-scripts", "--offline", artifactPath],
+    { encoding: "utf8" });
+  normalizePackResult(JSON.parse(description), packageName, artifact.version);
   return { ...artifact, path: artifactPath, integrity };
 }
 

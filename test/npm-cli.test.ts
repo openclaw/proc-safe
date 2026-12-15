@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -25,4 +26,21 @@ test("npm runs through the selected Node even when PATH points at another runtim
     rmSync(directory, { recursive: true, force: true });
   }
 });
-import { execFileSync } from "node:child_process";
+
+test("a Bun caller launched by pnpm runs the npm CLI from the Node installation", () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-bun-npm-"));
+  try {
+    const helper = new URL("../scripts/npm-cli.mjs", import.meta.url).href;
+    const code = `
+      const { runNpm } = await import(${JSON.stringify(helper)});
+      Object.defineProperty(process.versions, "bun", { value: "fixture" });
+      Object.defineProperty(process, "execPath", { value: process.argv[1] });
+      process.stdout.write(runNpm(["--version"], { encoding: "utf8" }));
+    `;
+    const result = execFileSync("node", ["--input-type=module", "-e", code, join(directory, "bun.exe")], {
+      encoding: "utf8", env: { ...process.env, npm_execpath: join(directory, "pnpm.cjs") },
+      timeout: 15000,
+    });
+    expect(result.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

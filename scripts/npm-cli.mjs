@@ -2,16 +2,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-export function resolveNpmCli() {
+export function resolveNpmCli(node = process.execPath) {
   const candidates = [
     process.env.npm_execpath,
-    join(dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
-    join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+    join(dirname(node), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    join(dirname(node), "node_modules", "npm", "bin", "npm-cli.js"),
   ];
   if (process.platform !== "win32") {
     try {
       // Some Node installations keep only an npm symlink beside the selected node.
-      candidates.push(realpathSync(join(dirname(process.execPath), "npm")));
+      candidates.push(realpathSync(join(dirname(node), "npm")));
     } catch {
       // A Node distribution can omit the sibling executable.
     }
@@ -31,5 +31,8 @@ export function resolveNpmCli() {
 }
 
 export function runNpm(args, options = {}) {
-  return execFileSync(process.execPath, [resolveNpmCli(), ...args], options);
+  const node = process.versions.bun
+    ? execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim()
+    : process.execPath;
+  return execFileSync(node, [resolveNpmCli(node), ...args], options);
 }
