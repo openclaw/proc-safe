@@ -51,7 +51,7 @@ fn main() {
         std::process::exit(code.code().unwrap_or(1));
     }
     println!("{}", std::process::id());
-    std::thread::sleep(std::time::Duration::from_secs(60));
+    std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
 }
 
 // This disposable x86 child holds its own command-line descriptor at the

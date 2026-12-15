@@ -5,6 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { inspectFixture } from "./inspection-fixture.mjs";
+import { readWorkerResult } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { readProcessCommand, listProcesses, isSupported } from "../dist/inspect.js";
@@ -80,9 +82,7 @@ function observe(pid, expected) {
 
 async function workerProof(pid, expected) {
   const worker = new Worker(new URL(import.meta.url), { workerData: { pid, expected } });
-  const closed = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await closed, [0]);
+  assert.equal(await readWorkerResult(worker), "verified");
 }
 
 async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
@@ -91,22 +91,13 @@ async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
   const child = spawn(launcher, [emptyArgv0 ? "--launch-empty-argv0" : "--launch", executable, ...launch, ...args], {
     cwd,
     env: { ...process.env, PROC_SAFE_VISIBLE: "chosen=é🦞", PROC_SAFE_EMPTY: "", "PROC_SAFE_\ufffd": "replacement", "PROC_SAFE_\u{1f642}": "supplementary", PROC_SAFE_PRIVATE: "must-not-leave-native", "PROC_SAFE_ÄCASE": "ordinal case", ["__proto__"]: "literal" },
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["pipe", "pipe", "inherit"],
   });
-  const closed = once(child, "close");
-  let pid;
-  try {
-    const [ready] = await once(child.stdout, "data");
-    pid = Number(String(ready).trim());
-    assert.ok(Number.isInteger(pid) && pid > 0);
+  const pid = await inspectFixture(child, async pid => {
     const expected = { executable, args, cwd, emptyArgv0 };
     observe(pid, expected);
     await workerProof(pid, expected);
-  } finally {
-    if (pid) process.kill(pid);
-    else child.kill();
-    await closed;
-  }
+  });
   // Once all handles have closed, no command remains. A retained object may still
   // exist briefly on Windows; it must throw, never claim a successful empty read.
   try { assert.equal(readProcessCommand(pid), null); }
@@ -140,23 +131,12 @@ function observeLargeArguments(pid) {
 
 async function largeArgumentsProof() {
   const fixture = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture`, import.meta.url));
-  const child = spawn(fixture, ["--large-argv"], { stdio: ["ignore", "pipe", "inherit"] });
-  const closed = once(child, "close");
-  let pid;
-  try {
-    const [ready] = await once(child.stdout, "data");
-    pid = Number(String(ready).trim());
-    assert.ok(Number.isInteger(pid) && pid > 0);
+  const child = spawn(fixture, ["--large-argv"], { stdio: ["pipe", "pipe", "inherit"] });
+  await inspectFixture(child, async pid => {
     observeLargeArguments(pid);
     const worker = new Worker(new URL(import.meta.url), { workerData: { pid, largeArguments: true } });
-    const exited = once(worker, "exit");
-    assert.deepEqual(await once(worker, "message"), ["verified"]);
-    assert.deepEqual(await exited, [0]);
-  } finally {
-    if (pid) process.kill(pid, "SIGKILL");
-    else child.kill();
-    await closed;
-  }
+    assert.equal(await readWorkerResult(worker), "verified");
+  });
 }
 
 function observeSuspended(pid) {
@@ -305,16 +285,16 @@ export async function proveInspection() {
   const cwd = mkdtempSync(join(tmpdir(), "proc-safe-command-"));
   const args = ["spaces stay together", "", 'quote"inside', "trailing\\", "é🦞", "a=b", ""];
   try {
-    await childProof(process.execPath, ["-e", "console.log(process.pid); setInterval(() => {}, 1000)", "--"], args, cwd);
+    await childProof(process.execPath, ["-e", "console.log(process.pid); process.stdin.resume()", "--"], args, cwd);
     if (process.platform === "linux") {
-      await childProof(process.execPath, ["-e", "console.log(process.pid); setInterval(() => {}, 1000)", "--"], args, cwd, true);
+      await childProof(process.execPath, ["-e", "console.log(process.pid); process.stdin.resume()", "--"], args, cwd, true);
       for (const mode of ["--linux-denied", "--linux-zombie", "--linux-invalid-argv", "--linux-invalid-env"]) {
         const outcome = await linuxFailureProof(mode);
         if (mode === "--linux-denied") linuxDenial = outcome;
       }
     }
     if (process.platform === "darwin") {
-      await childProof(process.execPath, ["-e", "console.log(process.pid); setInterval(() => {}, 1000)", "--"], args, cwd, true);
+      await childProof(process.execPath, ["-e", "console.log(process.pid); process.stdin.resume()", "--"], args, cwd, true);
       await suspendedProof();
       await largeArgumentsProof();
     }
