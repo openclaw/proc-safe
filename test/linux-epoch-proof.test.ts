@@ -22,14 +22,16 @@ test.runIf(process.platform === "linux")("joins a silent clock probe and reports
   const executable = join(directory, "probe");
   try {
     await expect(proveLinuxEpoch(executable)).rejects.toMatchObject({ code: "ENOENT" });
-    writeFileSync(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(executable, '#!/bin/sh\nif [ "$#" -eq 0 ]; then echo \'{"boottimeMicros":0}\'; fi\n', { mode: 0o755 });
     await expect(proveLinuxEpoch(executable)).rejects.toThrow("without reporting readiness");
     writeFileSync(executable, [
       "#!/usr/bin/env node",
       "const fs = require('node:fs');",
+      "if (process.argv[2] !== 'hold') { console.log(JSON.stringify({ boottimeMicros: 0 })); } else {",
       "process.on('SIGTERM', () => setTimeout(() => { fs.writeFileSync(__filename + '.done', 'closed'); process.exit(0); }, 50));",
       "fs.closeSync(1);",
       "setTimeout(() => process.exit(2), 5000);",
+      "}",
     ].join("\n"));
     await expect(proveLinuxEpoch(executable)).rejects.toThrow("without reporting readiness");
     expect(readFileSync(executable + ".done", "utf8")).toBe("closed");
