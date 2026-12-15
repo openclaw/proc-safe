@@ -58,7 +58,7 @@ function text(value: string, label: string, empty = false): string {
   }
   return value;
 }
-function nativeText(value: string, label: string, empty = false): string {
+function nativeText(value: unknown, label: string, empty = false): string {
   if (!isNulFreeUnicode(value) || (!empty && value.length === 0)) {
     throw new ProcSafeError("invalid-argument", `${label} must be a ${empty ? "" : "nonempty "}well-formed Unicode string without NUL`);
   }
@@ -97,19 +97,20 @@ export class WindowsJob implements Disposable {
   assignProcess(target: PinnedProcess): void { call(() => nativeOwner(jobs, this).assign(nativeOwner(pinned, target))); }
   spawn(options: WindowsJobSpawnOptions): WindowsJobChild {
     const job = nativeOwner(jobs, this);
-    const executable = nativeText(options.executable, "executable");
-    const commandLine = nativeText(options.commandLine, "commandLine");
-    const stdin = options.stdin;
+    const executable = nativeText(readOption(options, "executable"), "executable");
+    const commandLine = nativeText(readOption(options, "commandLine"), "commandLine");
+    const stdin = readOption(options, "stdin");
     if (stdin !== undefined && stdin !== "null" && stdin !== "pipe") {
       throw new ProcSafeError("invalid-argument", "stdin must be null or pipe");
     }
-    const cwd = options.cwd;
+    const cwd = readOption(options, "cwd");
     if (cwd !== undefined) nativeText(cwd, "cwd");
-    const env = options.env;
+    const env = readOption(options, "env");
     let environment: string[] | undefined;
     if (env !== undefined) {
       const entries = new Map<string, string>();
-      for (const [name, value] of Object.entries(env)) {
+      if (env === null || typeof env !== "object") throw new ProcSafeError("invalid-argument", "env must be an object");
+      for (const [name, value] of readInput("job environment", () => Object.entries(env))) {
         nativeText(name, "environment name");
         nativeText(value, "environment value", true);
         const folded = name.toUpperCase();

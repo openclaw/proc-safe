@@ -109,6 +109,10 @@ new local handle: all owners must close before kill-on-close takes effect. Job e
 returns one complete observation, bounded to 4096 members, or throws `incomplete`; the list
 is not authority to act on a PID. Accounting and enumeration do not wait for extinction.
 
+Job creation and spawn surface throwing option or environment reads as `operation-failed`
+with the original cause before acquiring the job or creating the child. A supplied spawn
+environment must be an object.
+
 `spawn` uses an explicit executable and raw Windows command line; quoting and shell choice
 belong to the caller. It supplies atomic job admission and an inherited-handle allowlist.
 The child receives NUL stdin by default and owned stdout/stderr pipes, starts in a new process group,

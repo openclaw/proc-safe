@@ -209,6 +209,29 @@ test("pins forward each validated identity expectation exactly once", () => {
   expect(birth).toHaveBeenCalledTimes(1);
 });
 
+test("a failing job spawn option or environment enumeration stops before native creation", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const job = WindowsJob.create();
+  spawnJobChild.mockClear();
+  const cause = new Error("access-denied: caller exception");
+  const fail = (): never => { throw cause; };
+  const options = { executable: "node.exe", commandLine: "node.exe" };
+  const expected = expect.objectContaining({ code: "operation-failed", cause });
+  for (const key of ["executable", "commandLine", "stdin", "cwd", "env"]) {
+    const read = vi.fn(fail);
+    expect(() => job.spawn(Object.defineProperty({ ...options }, key, { get: read }))).toThrow(expected);
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+  for (const env of [{ get HOME() { return fail(); } }, new Proxy({}, { ownKeys: fail })]) {
+    expect(() => job.spawn({ ...options, env })).toThrow(expected);
+  }
+  for (const env of [null, false, "ABC"]) {
+    // @ts-expect-error JavaScript callers can supply a non-record environment.
+    expect(() => job.spawn({ ...options, env })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+  expect(spawnJobChild).not.toHaveBeenCalled();
+});
+
 test("Windows jobs spawn with the executable, command and handles selected during validation", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   const executable = vi.fn().mockReturnValueOnce("expected.exe").mockReturnValue("other.exe");
