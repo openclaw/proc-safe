@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import * as reaper from "../src/reaper.js";
 import * as jobs from "../src/windows-job.js";
+import { readProcessIdentity } from "../src/identity.js";
+import { listProcesses, readProcessCommand } from "../src/inspect.js";
+import { readProcessCoalition } from "../src/darwin.js";
+import { samplePageCacheResidency } from "../src/diagnostics.js";
 
 const getNativeBinding = vi.hoisted(() => vi.fn<() => Record<string, unknown>>());
 vi.mock("../src/native.js", () => ({ getNativeBinding, validatePid: vi.fn() }));
@@ -61,4 +65,31 @@ test.each([
   expect(row.operation()).toEqual(row.answer);
   expect(read).toHaveBeenCalledTimes(1);
   expect(method.mock.calls).toEqual([row.args]);
+});
+
+const observations = [
+  { platform: "linux", name: "readProcessIdentity", call: () => readProcessIdentity(42), native: null, result: null },
+  { platform: "linux", name: "readProcessCommand", call: () => readProcessCommand(42), native: null, result: null },
+  { platform: "darwin", name: "listProcesses", call: () => listProcesses({ timeoutMs: 2000 }), native: [], result: [] },
+  { platform: "darwin", name: "readProcessCoalition", call: () => readProcessCoalition(42), native: null, result: null },
+  { platform: "linux", name: "samplePageCacheResidency", call: () => samplePageCacheResidency(3, { maxPages: 5 }),
+    native: { pageSize: 4096, sampledPages: 1, residentPages: 0 }, result: { pageSize: 4096, sampledPages: 1, residentPages: 0 } },
+];
+
+test.each(observations)("$name checks the observed method and invokes it with the addon receiver", async row => {
+  Object.defineProperty(process, "platform", { value: row.platform });
+  Object.defineProperty(process, "arch", { value: "x64" });
+  getNativeBinding.mockReturnValue({ [row.name]: true });
+  await expect(async () => row.call()).rejects.toMatchObject({ code: "helper-unavailable" });
+  const cause = Object.create(null);
+  getNativeBinding.mockReturnValue(Object.defineProperty({}, row.name, { get() { throw cause; } }));
+  await expect(async () => row.call()).rejects.toMatchObject({ code: "operation-failed", cause });
+  const binding = {};
+  const method = vi.fn(function (this: unknown) { expect(this).toBe(binding); return row.native; });
+  const getter = vi.fn().mockReturnValueOnce(method);
+  Object.defineProperty(binding, row.name, { get: getter });
+  getNativeBinding.mockReturnValue(binding);
+  expect(await row.call()).toEqual(row.result);
+  expect(getter).toHaveBeenCalledTimes(1);
+  expect(method).toHaveBeenCalledTimes(1);
 });

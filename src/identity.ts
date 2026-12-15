@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { requireNativeMethod } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, validatePid } from "./native.js";
 import { readOption } from "./options.js";
@@ -30,8 +31,7 @@ function platformSupported(): boolean {
 export function readProcessIdentity(pid: number): ProcessIdentity | null {
   validatePid(pid);
   if (!platformSupported()) throw new ProcSafeError("unsupported-platform", "process identity is unsupported on this platform");
-  const query = getNativeBinding()?.readProcessIdentity;
-  if (!query) throw new ProcSafeError("helper-unavailable", "native process identity is unavailable");
+  const query = requireNativeMethod(getNativeBinding(), "readProcessIdentity", "native process identity is unavailable");
   try {
     const result = query(pid);
     return result === null ? null : Object.freeze(result);

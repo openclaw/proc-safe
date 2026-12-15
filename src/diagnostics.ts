@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { requireNativeMethod } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding } from "./native.js";
 import { readOption } from "./options.js";
@@ -19,8 +20,7 @@ export function samplePageCacheResidency(fd: number, options: { maxPages: number
     throw new ProcSafeError("invalid-argument", "maxPages must be a positive safe integer");
   }
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "page-cache sampling requires Linux");
-  const sample = getNativeBinding()?.samplePageCacheResidency;
-  if (!sample) throw new ProcSafeError("helper-unavailable", "native page-cache sampling is unavailable");
+  const sample = requireNativeMethod(getNativeBinding(), "samplePageCacheResidency", "native page-cache sampling is unavailable");
   try { return Object.freeze(sample(fd, maxPages)); }
   catch (error) { throw fromNativeError(error); }
 }

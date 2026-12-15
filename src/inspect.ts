@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { readOption } from "./options.js";
+import { requireNativeMethod } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, isValidPid, validatePid } from "./native.js";
 import type { ProcessIdentity } from "./identity.js";
@@ -84,8 +85,7 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
       key => isNulFreeUnicode(key) && key.length > 0 && !key.includes("="),
       "environmentKeys must contain well-formed nonempty names without NUL or equals");
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
-    const query = getNativeBinding()?.readProcessCommand;
-    if (!query) throw new ProcSafeError("helper-unavailable", "native process command inspection is unavailable");
+    const query = requireNativeMethod(getNativeBinding(), "readProcessCommand", "native process command inspection is unavailable");
     const result = query(pid, keys);
     if (result === null) return null;
     return commandResult(result);
@@ -125,8 +125,7 @@ export function listProcesses(options: { timeoutMs: number; includeCommand?: boo
     if (!censusSupported()) {
       throw new ProcSafeError("unsupported-platform", "process census requires Darwin or Windows");
     }
-    const query = getNativeBinding()?.listProcesses;
-    if (!query) throw new ProcSafeError("helper-unavailable", "native process census is unavailable");
+    const query = requireNativeMethod(getNativeBinding(), "listProcesses", "native process census is unavailable");
     const rows = query(timeoutMs, includeCommand ?? false, pids).map(row => Object.freeze({
       pid: row.pid,
       owner: row.owner,

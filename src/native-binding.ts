@@ -80,13 +80,19 @@ export interface NativeBinding {
   isCurrentProcessInJob?(): boolean;
 }
 
-/** Capture each checked method once and preserve its addon receiver across caller option reads. */
+/** Capture the checked method once and preserve the addon receiver. */
+export function requireNativeMethod<K extends keyof NativeBinding>(
+  native: NativeBinding | undefined, name: K, unavailable: string,
+): Required<NativeBinding>[K] {
+  let method: NativeBinding[K] | undefined;
+  try { method = native?.[name]; }
+  catch (cause) { throw new ProcSafeError("operation-failed", `failed to read native method ${name}`, { cause }); }
+  if (typeof method !== "function") throw new ProcSafeError("helper-unavailable", unavailable);
+  return ((...args: unknown[]) => Reflect.apply(method, native, args)) as Required<NativeBinding>[K];
+}
+
 export function requireNativeMethods<K extends keyof NativeBinding>(
   native: NativeBinding | undefined, names: readonly K[], unavailable: string,
 ): Required<Pick<NativeBinding, K>> {
-  return Object.fromEntries(names.map(name => {
-    const method = native?.[name];
-    if (typeof method !== "function") throw new ProcSafeError("helper-unavailable", unavailable);
-    return [name, (...args: unknown[]) => Reflect.apply(method, native, args)];
-  })) as Required<Pick<NativeBinding, K>>;
+  return Object.fromEntries(names.map(name => [name, requireNativeMethod(native, name, unavailable)])) as Required<Pick<NativeBinding, K>>;
 }
