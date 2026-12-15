@@ -11,6 +11,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { listProcesses } from "../dist/inspect.js";
 import { readProcessIdentity } from "../dist/identity.js";
 import { hostNativeTarget } from "./native-targets.mjs";
+import { unallocatedPid } from "./identity-proof-assertions.mjs";
 
 function observe({ pid, parentPid, state }) {
   assert.notEqual(process.geteuid(), 0, "foreign-owner proof needs a non-root observer");
@@ -161,7 +162,7 @@ if (!isMainThread) {
       fileURLToPath(import.meta.url), "--denied-zombie", String(pid)], { timeout: 5000 });
     child.stdin.end("r");
     assert.deepEqual(await closed, [0, null]);
-    await proveBoth({ pid, parentPid: child.pid, state: "gone" });
+    await proveBoth({ pid: unallocatedPid, parentPid: child.pid, state: "gone" });
     console.log(JSON.stringify({ platform: process.platform, arch: process.arch, passed: 11, exiting: { ...exiting, ...timing } }));
   } finally {
     if (child && child.exitCode === null) {

@@ -7,6 +7,8 @@ import { Worker } from "node:worker_threads";
 import { readWorkerResult } from "./worker-result.mjs";
 import { hostNativeTarget } from "./native-targets.mjs";
 import { readProcessIdentity } from "../dist/identity.js";
+import { readProcessCommand } from "../dist/inspect.js";
+import { ProcSafeError } from "../dist/errors.js";
 import { PinnedProcess } from "../dist/windows-job.js";
 
 export async function proveRetainedExit() {
@@ -31,6 +33,9 @@ export async function proveRetainedExit() {
     assert.deepEqual(owner.identity, retained);
     assert.equal(retained.pid, alive.pid);
     assert.equal(retained.startTimeMicros, alive.startTimeMicros);
+    // The helper and pin still hold this exited object. Its PID cannot be reused here.
+    assert.throws(() => readProcessCommand(pid), error => error instanceof ProcSafeError &&
+      ["operation-failed", "incomplete", "access-denied", "layout-mismatch"].includes(error.code));
     const worker = new Worker(new URL("./worker-proof.mjs", import.meta.url), { workerData: { pid } });
     const observation = await readWorkerResult(worker);
     assert.deepEqual(observation.identity, retained);

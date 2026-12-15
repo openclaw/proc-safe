@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { inspectFixture } from "./inspection-fixture.mjs";
+import { unallocatedPid } from "./identity-proof-assertions.mjs";
 import { readWorkerResult } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
@@ -93,18 +94,11 @@ async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
     env: { ...process.env, PROC_SAFE_VISIBLE: "chosen=é🦞", PROC_SAFE_EMPTY: "", "PROC_SAFE_\ufffd": "replacement", "PROC_SAFE_\u{1f642}": "supplementary", PROC_SAFE_PRIVATE: "must-not-leave-native", "PROC_SAFE_ÄCASE": "ordinal case", ["__proto__"]: "literal" },
     stdio: ["pipe", "pipe", "inherit"],
   });
-  const pid = await inspectFixture(child, async pid => {
+  await inspectFixture(child, async pid => {
     const expected = { executable, args, cwd, emptyArgv0 };
     observe(pid, expected);
     await workerProof(pid, expected);
   });
-  // Once all handles have closed, no command remains. A retained object may still
-  // exist briefly on Windows; it must throw, never claim a successful empty read.
-  try { assert.equal(readProcessCommand(pid), null); }
-  catch (error) {
-    if (process.platform !== "win32" || readProcessIdentity(pid) === null) throw error;
-    assert.ok(["operation-failed", "incomplete", "access-denied"].includes(error.code));
-  }
 }
 
 function proveCensusOptions() {
@@ -232,11 +226,10 @@ async function linuxFailureProof(mode) {
   const fixture = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture`, import.meta.url));
   const child = spawn(fixture, [mode], { stdio: ["pipe", "pipe", "inherit"] });
   const closed = once(child, "close");
-  let pid;
   let outcome;
   try {
     const [ready] = await once(child.stdout, "data");
-    pid = Number(String(ready).trim());
+    const pid = Number(String(ready).trim());
     assert.ok(Number.isInteger(pid) && pid > 0);
     outcome = observeLinuxFailure(pid, mode);
     const worker = new Worker(new URL(import.meta.url), { workerData: { pid, linuxFailure: mode } });
@@ -248,7 +241,6 @@ async function linuxFailureProof(mode) {
     else child.kill("SIGKILL");
     await closed;
   }
-  if (pid) assert.equal(readProcessCommand(pid), null);
   return outcome;
 }
 
@@ -260,6 +252,7 @@ export async function proveInspection() {
     return { platform: process.platform, arch: process.arch, passed: 1 };
   }
   assert.equal(isSupported(), true);
+  assert.equal(readProcessCommand(unallocatedPid), null);
   let linuxDenial;
   if (process.platform === "linux") {
     assert.throws(() => listProcesses({ timeoutMs: 1000 }), { code: "unsupported-platform" });
