@@ -46,8 +46,9 @@ export type SystemdTarget = {
 
 const constructorKey = Symbol("systemd owner");
 function invalid(message: string): never { throw new ProcSafeError("invalid-argument", message); }
-function text(value: string, name: string): void {
+function text(value: string, name: string): string {
   if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
+  return value;
 }
 function validateOptions(value: SystemdCallOptions) {
   const timeoutMs = value?.timeoutMs;
@@ -58,12 +59,15 @@ function validateOptions(value: SystemdCallOptions) {
 }
 function validateTarget(value: SystemdTarget) {
   if (!value) invalid("target is required");
-  const { path, interface: iface, member, destination } = value;
-  text(path, "path"); text(iface, "interface"); text(member, "member");
+  const path = text(value.path, "path");
+  const iface = text(value.interface, "interface");
+  const member = text(value.member, "member");
+  const destination = value.destination;
   if (destination !== undefined) text(destination, "destination");
   return [destination, path, iface, member] as const;
 }
-const signatures = new Set<string>(["s", "o", "u", "i", "t", "b", "(sb)", "(sus)", "(sasbttttuii)"].flatMap(s => [s, `a${s}`]));
+const scalarSignatures = new Set<string>(["s", "o", "u", "i", "t", "b"]);
+const signatures = new Set<string>([...scalarSignatures, "(sb)", "(sus)", "(sasbttttuii)"].flatMap(s => [s, `a${s}`]));
 
 export interface AuthenticatedSystemdBus extends SystemdBus { readonly peer: SystemdPeer }
 
@@ -130,7 +134,9 @@ export class SystemdBus implements AsyncDisposable {
     for (let index = 0; index < count; index++) {
       const arg = args[index];
       if (!arg) invalid("invalid systemd argument");
-      const { type, value } = arg;
+      const type = arg.type;
+      if (!scalarSignatures.has(type)) invalid("unsupported argument type");
+      const value = arg.value;
       switch (type) {
         case "s": case "o":
           if (typeof value !== "string" || value.includes("\0")) invalid("string argument must be NUL-free");
@@ -142,7 +148,6 @@ export class SystemdBus implements AsyncDisposable {
           if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
           break;
         case "b": if (typeof value !== "boolean") invalid("b argument must be boolean"); break;
-        default: invalid("unsupported argument type");
       }
       encoded.push({ type, value: String(value) });
     }

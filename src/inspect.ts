@@ -64,10 +64,12 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
 export function listProcesses(options: { timeoutMs: number; includeCommand?: boolean; pids?: readonly number[] }): ProcessSnapshot[] {
   const start = performance.now();
   const timeoutMs = options?.timeoutMs;
-  const includeCommand = options?.includeCommand;
-  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0
-    || (includeCommand !== undefined && typeof includeCommand !== "boolean")) {
-    throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite; includeCommand must be boolean");
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new ProcSafeError("invalid-argument", "timeoutMs must be positive and finite");
+  }
+  const includeCommand = options.includeCommand;
+  if (includeCommand !== undefined && typeof includeCommand !== "boolean") {
+    throw new ProcSafeError("invalid-argument", "includeCommand must be boolean");
   }
   const requested = options.pids;
   let pids: number[] | undefined;

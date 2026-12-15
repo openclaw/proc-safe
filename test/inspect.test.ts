@@ -52,6 +52,11 @@ test.runIf(process.env.PROC_SAFE_NATIVE === "require" && process.platform === "w
   expect(verifyWindowsRuntime(readFileSync("target/inspect-child-x86.exe"), "x86", { dll: false })).toMatchObject({ cpu: "x86" });
 });
 
+test("census rejects an invalid timeout before reading optional flags", () => {
+  expect(() => listProcesses({ timeoutMs: 0, get includeCommand(): boolean { throw new Error("late getter"); } }))
+    .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+});
+
 test.each([0, -1, NaN, Infinity])("census rejects invalid timeout %s", timeoutMs => {
   expect(() => listProcesses({ timeoutMs })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
