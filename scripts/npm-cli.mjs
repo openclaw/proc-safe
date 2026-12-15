@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 function selectedNode() {
   return process.versions.bun
@@ -33,7 +33,7 @@ export function resolveNpmCli(node = selectedNode()) {
   if (!npmCli) {
     throw new Error("could not resolve npm-cli.js from the current Node installation");
   }
-  return npmCli;
+  return resolve(npmCli);
 }
 
 export function runNpm(args, options = {}) {

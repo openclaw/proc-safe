@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep package checks on the selected npm CLI when they run in a different working directory.
+
 - Report an unverifiable Linux procfs mount without claiming a mount crossing when its verification records are unreadable.
 
 - Check complete glibc symbol versions in Linux package verification so an unrecognized ABI requirement cannot pass as an older one.

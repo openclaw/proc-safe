@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
@@ -26,6 +26,22 @@ test("npm runs through the selected Node even when PATH points at another runtim
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a relative npm CLI stays with the caller when the child changes directory", () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-npm-cwd-"));
+  try {
+    const work = join(directory, "work");
+    mkdirSync(work);
+    writeFileSync(join(directory, "npm-cli.js"), "console.log('selected')");
+    writeFileSync(join(work, "npm-cli.js"), "console.log('other')");
+    const helper = new URL("../scripts/npm-cli.mjs", import.meta.url).href;
+    const result = execFileSync("node", ["--input-type=module", "-e",
+      `import { runNpm } from ${JSON.stringify(helper)}; process.stdout.write(runNpm([], { cwd: "work" }));`], {
+      cwd: directory, env: { ...process.env, npm_execpath: "./npm-cli.js" }, encoding: "utf8",
+    });
+    expect(result.trim()).toBe("selected");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("a Bun caller inspects archives with npm from the separate Node installation", async () => {
