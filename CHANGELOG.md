@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apply the validated page limit throughout a Linux residency sample.
 - Apply the verified systemd deadline, target and argument values to the operation sent to the owner thread. Reject missing argument entries before submission.
 - Pass the validated executable, command line, working directory, environment and stdin mode to a Windows job spawn.
 - Keep census PID and command selections fixed between validation and native process enumeration.

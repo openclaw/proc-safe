@@ -24,7 +24,11 @@ function residency() {
     assert.ok(Object.isFrozen(empty));
     // A new sparse file is our cold candidate; cache state remains advisory.
     ftruncateSync(fd, empty.pageSize * 64 + 1);
-    const cold = diagnostics.samplePageCacheResidency(fd, { maxPages: 8 });
+    let budgetReads = 0;
+    const cold = diagnostics.samplePageCacheResidency(fd, {
+      get maxPages() { return ++budgetReads === 1 ? 8 : 64; },
+    });
+    assert.equal(budgetReads, 1);
     const buffer = Buffer.alloc(empty.pageSize);
     for (let page = 0; page < 65; page++) readSync(fd, buffer, 0, buffer.length, page * empty.pageSize);
     const touched = diagnostics.samplePageCacheResidency(fd, { maxPages: 8 });
