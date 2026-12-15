@@ -5,6 +5,7 @@ import { readProcessCoalition } from "../dist/darwin.js";
 import { readProcessIdentity } from "../dist/identity.js";
 
 const pid = isMainThread ? Number(process.argv[2]) : workerData;
+assert.notEqual(pid, process.pid);
 assert.equal(readProcessIdentity(pid)?.pid, pid);
 assert.throws(() => readProcessCoalition(pid), error => error.code === "incomplete");
 if (isMainThread) {
