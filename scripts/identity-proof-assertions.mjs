@@ -4,6 +4,12 @@ import { ProcSafeError } from "../dist/errors.js";
 // Outside the supported POSIX PID ranges. Windows does not allocate this odd PID.
 export const unallocatedPid = 0x7fffffff;
 
+export function assertLinuxTickBirth(identity, ticks, hz) {
+  assert.ok(Number.isSafeInteger(identity.startTimeSinceBootMicros));
+  assert.equal(BigInt(identity.startTimeSinceBootMicros), ticks * 1_000_000n / BigInt(hz));
+  assert.equal(identity.startTimeResolutionMicros, 1_000_000 / hz);
+}
+
 export function assertUnallocatedPid(read) {
   if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
     assert.throws(() => read(unallocatedPid), error => error instanceof ProcSafeError
