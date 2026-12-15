@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { requireNativeMethod } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding } from "./native.js";
 import { isNulFreeUnicode } from "./native-text.js";
@@ -10,8 +11,7 @@ function requirePlatform(platform: NodeJS.Platform): void {
 /** Irreversible calling-thread filter. Only use inside a disposable fixture process. */
 export function installKillGroupSeccompFilter(): void {
   requirePlatform("linux");
-  const install = getNativeBinding()?.installKillGroupSeccompFilter;
-  if (!install) throw new ProcSafeError("helper-unavailable", "native seccomp fixture is unavailable");
+  const install = requireNativeMethod(getNativeBinding(), "installKillGroupSeccompFilter", "native seccomp fixture is unavailable");
   try { install(); }
   catch (error) { throw fromNativeError(error); }
 }
@@ -41,16 +41,14 @@ export function spawnRawWithoutConsole(options: {
   const cwd = options.cwd;
   if (cwd !== undefined && (!isNulFreeUnicode(cwd) || !cwd)) throw new ProcSafeError("invalid-argument", "invalid fixture cwd");
   requirePlatform("win32");
-  const spawn = getNativeBinding()?.spawnRawWithoutConsole;
-  if (!spawn) throw new ProcSafeError("helper-unavailable", "native detached-spawn fixture is unavailable");
+  const spawn = requireNativeMethod(getNativeBinding(), "spawnRawWithoutConsole", "native detached-spawn fixture is unavailable");
   try { return Object.freeze({ pid: spawn(executable, args, cwd) }); }
   catch (error) { throw fromNativeError(error); }
 }
 
 export function hasConsoleWindow(): boolean {
   requirePlatform("win32");
-  const query = getNativeBinding()?.hasConsoleWindow;
-  if (!query) throw new ProcSafeError("helper-unavailable", "native console fixture is unavailable");
+  const query = requireNativeMethod(getNativeBinding(), "hasConsoleWindow", "native console fixture is unavailable");
   try { return query(); }
   catch (error) { throw fromNativeError(error); }
 }

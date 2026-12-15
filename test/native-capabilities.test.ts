@@ -4,6 +4,9 @@ import * as jobs from "../src/windows-job.js";
 import { readProcessIdentity } from "../src/identity.js";
 import { listProcesses, readProcessCommand } from "../src/inspect.js";
 import { readProcessCoalition } from "../src/darwin.js";
+import { readCurrentAppContainerSid } from "../src/windows-token.js";
+import { SystemdBus } from "../src/systemd.js";
+import { hasConsoleWindow, installKillGroupSeccompFilter, spawnRawWithoutConsole } from "../src/test-support.js";
 import { samplePageCacheResidency } from "../src/diagnostics.js";
 
 const getNativeBinding = vi.hoisted(() => vi.fn<() => Record<string, unknown>>());
@@ -67,7 +70,16 @@ test.each([
   expect(method.mock.calls).toEqual([row.args]);
 });
 
-const observations = [
+const operations = [
+  { platform: "linux", name: "connectSystemd", call: async () => {
+    const bus = await SystemdBus.connectBroker("unix:path=/fixture", { timeoutMs: 2000 });
+    await bus.close();
+  }, native: { close: async () => {} }, result: undefined },
+  { platform: "win32", name: "readCurrentAppContainerSid", call: readCurrentAppContainerSid, native: null, result: null },
+  { platform: "linux", name: "installKillGroupSeccompFilter", call: installKillGroupSeccompFilter, native: undefined, result: undefined },
+  { platform: "win32", name: "spawnRawWithoutConsole", call: () => spawnRawWithoutConsole({ executable: "fixture.exe" }),
+    native: 42, result: { pid: 42 } },
+  { platform: "win32", name: "hasConsoleWindow", call: hasConsoleWindow, native: false, result: false },
   { platform: "linux", name: "readProcessIdentity", call: () => readProcessIdentity(42), native: null, result: null },
   { platform: "linux", name: "readProcessCommand", call: () => readProcessCommand(42), native: null, result: null },
   { platform: "darwin", name: "listProcesses", call: () => listProcesses({ timeoutMs: 2000 }), native: [], result: [] },
@@ -76,7 +88,7 @@ const observations = [
     native: { pageSize: 4096, sampledPages: 1, residentPages: 0 }, result: { pageSize: 4096, sampledPages: 1, residentPages: 0 } },
 ];
 
-test.each(observations)("$name checks the observed method and invokes it with the addon receiver", async row => {
+test.each(operations)("$name checks the observed method and invokes it with the addon receiver", async row => {
   Object.defineProperty(process, "platform", { value: row.platform });
   Object.defineProperty(process, "arch", { value: "x64" });
   getNativeBinding.mockReturnValue({ [row.name]: true });

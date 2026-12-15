@@ -3,7 +3,7 @@ import { readInput, readOption } from "./options.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding } from "./native.js";
-import type { NativeSystemdBus } from "./native-binding.js";
+import { requireNativeMethod, type NativeSystemdBus } from "./native-binding.js";
 
 export type SystemdPeer = { readonly pid: number; readonly uid: number };
 export type SystemdConnectOptions = { readonly timeoutMs: number };
@@ -96,8 +96,7 @@ export class SystemdBus implements AsyncDisposable {
     const timeoutMs = validateTimeout(options);
     text(address, mode === "machine" ? "machine" : "address");
     if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "systemd is supported only on Linux");
-    const connect = getNativeBinding()?.connectSystemd;
-    if (!connect) throw new ProcSafeError("helper-unavailable", "native systemd support is unavailable");
+    const connect = requireNativeMethod(getNativeBinding(), "connectSystemd", "native systemd support is unavailable");
     try {
       const native = await connect(mode, address, timeoutMs);
       try {

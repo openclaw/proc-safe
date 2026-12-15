@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Require callable native methods before reporting Linux reaper or Windows job support. Reaping, job, identity, command, census, coalition and residency operations report `helper-unavailable` for a missing or non-callable method. A throwing native method getter retains its cause.
+- Require callable native methods before reporting Linux reaper or Windows job support. Process, job, service-manager and test-support operations report `helper-unavailable` for a missing or non-callable addon method. A throwing native method getter retains its cause.
 
 - Validate the native status `probe` option before loading the addon. Reject non-boolean values and preserve the cause of a throwing getter.
 
