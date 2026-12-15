@@ -228,7 +228,10 @@ export type WindowsProcessSpawnOptions = SpawnOptions & { readonly breakawayFrom
  * JSON IPC is preserved, but Node sendHandle targets the launcher and is unsupported.
  */
 export function spawnWindowsProcess(command: string, args: readonly string[], options: WindowsProcessSpawnOptions = {}): ChildProcess {
-  const { breakawayFromJob = false, ...spawnOptions } = options;
+  const { breakawayFromJob, spawnOptions } = readInput("Windows process spawn options", () => {
+    const { breakawayFromJob = false, ...spawnOptions } = options;
+    return { breakawayFromJob, spawnOptions };
+  });
   if (typeof breakawayFromJob !== "boolean") throw new ProcSafeError("invalid-argument", "breakawayFromJob must be boolean");
   if (!breakawayFromJob) return spawn(command, [...args], spawnOptions);
   binding();

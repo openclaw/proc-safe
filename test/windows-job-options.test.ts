@@ -145,6 +145,20 @@ test("Job creation rejects nonboolean breakaway permission", () => {
   expect(() => WindowsJob.create({ allowBreakaway: "yes" })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
+test("process spawn preserves failures while copying caller options", () => {
+  vi.mocked(spawn).mockClear();
+  const cause = new Error("access-denied: caller exception");
+  for (const key of ["breakawayFromJob", "cwd", Symbol("option")]) {
+    const get = vi.fn(() => { throw cause; });
+    const options = Object.defineProperty({}, key, { enumerable: true, get });
+    expect(() => spawnWindowsProcess("unused", [], options)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+    expect(get).toHaveBeenCalledTimes(1);
+  }
+  const proxy = new Proxy({ breakawayFromJob: true }, { ownKeys() { throw cause; } });
+  expect(() => spawnWindowsProcess("unused", [], proxy)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  expect(spawn).not.toHaveBeenCalled();
+});
+
 test("breakaway refuses shell execution and unsupported platforms", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   expect(() => spawnWindowsProcess("C:\\node.exe", [], { breakawayFromJob: true, shell: true })).toThrow(expect.objectContaining({ code: "invalid-argument", message: expect.stringContaining("shell") }));
