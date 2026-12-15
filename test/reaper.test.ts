@@ -51,7 +51,7 @@ test.runIf(process.platform === "linux" && process.env.PROC_SAFE_NATIVE === "req
   });
 
 test.runIf(process.platform === "linux" && process.env.PROC_SAFE_NATIVE === "require")(
-  "reaper distinguishes unsupported wait masks from denied waits on main and Worker", () => {
+  "reaper distinguishes unsupported, denied and interrupted waits on main and Worker", () => {
     const output = execFileSync(process.versions.bun ? "node" : process.execPath,
       ["scripts/reaper-capability-proof.mjs"], { encoding: "utf8", timeout: 15000 });
     expect(output.trim()).toBe("reaper capability errors verified on main and Worker");

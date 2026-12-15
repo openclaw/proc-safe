@@ -23,7 +23,8 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int observation_only = strcmp(argv[1], "observation-only") == 0;
     int error = observation_only || strcmp(argv[1], "invalid") == 0 ? EINVAL :
-        strcmp(argv[1], "denied") == 0 ? EACCES : 0;
+        strcmp(argv[1], "denied") == 0 ? EACCES :
+        strcmp(argv[1], "interrupted") == 0 ? EINTR : 0;
     if (!error) return 2;
     // Restrict only this exec's explicit __WALL waits; libuv waits remain usable.
     struct sock_filter filters[] = {
