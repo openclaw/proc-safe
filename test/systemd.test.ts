@@ -1,4 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { describe, test, expect } from "vitest";
 import { SystemdBus, isSupported } from "../src/systemd.js";
 import { fromNativeError } from "../src/native-error.js";
@@ -51,6 +53,21 @@ describe("systemd contracts", () => {
       console.log('off');
     `], { encoding: "utf8", env: { ...process.env, PROC_SAFE_NATIVE: "off" } });
     expect(output.trim()).toBe("off");
+  });
+  test.runIf(process.env.PROC_SAFE_SYSTEMD_PROOF === "1")("fixture cleanup finishes after a signaled peer", async () => {
+    // @ts-expect-error Proof modules have no published TypeScript declarations.
+    const { withSystemdFixture } = await import("../scripts/systemd-proof-fixture.mjs");
+    const failure = new Error("proof interrupted");
+    let socketPath = "";
+    await expect(withSystemdFixture(async (fixture: { fixtureAddress: string }, child: ChildProcess) => {
+      socketPath = fixture.fixtureAddress.slice("unix:path=".length);
+      expect(existsSync(socketPath)).toBe(true);
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      expect(await exited).toEqual([null, "SIGTERM"]);
+      throw failure;
+    })).rejects.toBe(failure);
+    expect(existsSync(socketPath)).toBe(false);
   });
   test.runIf(process.env.PROC_SAFE_SYSTEMD_PROOF === "1").each(["main", "worker", "flood", "worker-flood"])("real systemd boundary: %s", scenario => {
     const output = execFileSync(process.execPath, ["scripts/systemd-proof.mjs", scenario], { encoding: "utf8", timeout: 20_000 });
