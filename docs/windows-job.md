@@ -74,8 +74,9 @@ retained kernel handle afresh, including `exited`; it never reopens a PID. Image
 expectations must match exactly or throw `operation-failed`. Before acquisition, two
 generations can match the same image and reported birth at the available precision.
 After acquisition the retained handle continues to name the opened object. Only a proven missing process
-returns null. Expectations belong in `options.expect` (the former second positional
-expectation object is no longer supported). Image/ancestry selection and authorization
+returns null. Put expectations in `options.expect`. A top-level `imagePath` or
+`startTimeMicros` throws `invalid-argument` before the native process is opened,
+including when nested expectations are also present. Image/ancestry selection and authorization
 policy remain in the caller.
 
 Choose `options.access` for the intended operation; it defaults to `"observe"` and is

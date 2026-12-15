@@ -63,6 +63,39 @@ test("native job strings preserve scalar values and reject unpaired surrogates b
   expect(spawnJobChild).toHaveBeenCalledWith(text, text, text, [text + "=" + text], false);
 });
 
+test("misplaced pin expectations cannot silently open an unchecked PID", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  openPinnedProcess.mockClear();
+  const inherited = Object.create({ imagePath: "expected.exe" });
+  for (const options of [
+    { imagePath: "expected.exe" }, { startTimeMicros: 0 }, inherited,
+    Object.assign(() => {}, { imagePath: "expected.exe" }),
+    { expect: { imagePath: "nested.exe" }, startTimeMicros: 2 },
+  ]) {
+    expect(() => PinnedProcess.open(21, options)).toThrow(expect.objectContaining({
+      code: "invalid-argument", message: expect.stringContaining("options.expect"),
+    }));
+  }
+  for (const options of [null, 0, "expected.exe"]) {
+    // @ts-expect-error JavaScript callers can supply a malformed options object
+    expect(() => PinnedProcess.open(21, options)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+  const cause = new Error("cannot inspect pin option names");
+  expect(() => PinnedProcess.open(21, new Proxy({}, { has() { throw cause; } })))
+    .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  expect(openPinnedProcess).not.toHaveBeenCalled();
+});
+
+test("pins accept structural option objects with nested expectations", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const nested = { expect: { imagePath: "expected.exe", startTimeMicros: 12 } };
+  for (const options of [Object.assign(() => {}, nested), Object.assign([], nested)]) {
+    openPinnedProcess.mockClear();
+    PinnedProcess.open(21, options);
+    expect(openPinnedProcess).toHaveBeenCalledWith(21, "expected.exe", 12, "observe");
+  }
+});
+
 test("Job creation rejects nonboolean breakaway permission", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   // @ts-expect-error runtime validation for JavaScript callers

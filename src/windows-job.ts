@@ -7,6 +7,7 @@ import type { ProcessIdentity } from "./identity.js";
 import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
+import { readInput } from "./options.js";
 import { getNativeBinding, validatePid } from "./native.js";
 
 export type WindowsJobSpawnOptions = {
@@ -168,6 +169,14 @@ export class PinnedProcess implements Disposable {
   static open(pid: number, options?: { expect?: { imagePath?: string; startTimeMicros?: number }; access?: "observe" | "lifetime-owner" | "job-member" }): PinnedProcess | null {
     const native = binding();
     validatePid(pid);
+    if (options !== undefined) {
+      if (options === null || (typeof options !== "object" && typeof options !== "function")) {
+        throw new ProcSafeError("invalid-argument", "pin options must be an object");
+      }
+      if (readInput("pin option names", () => "imagePath" in options || "startTimeMicros" in options)) {
+        throw new ProcSafeError("invalid-argument", "pin identity expectations belong in options.expect");
+      }
+    }
     const expect = options?.expect;
     const access = options?.access ?? "observe";
     if (access !== "observe" && access !== "lifetime-owner" && access !== "job-member") {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject misplaced Windows pin identity expectations before opening the PID. Move top-level `imagePath` and `startTimeMicros` fields into `options.expect`.
+
 - Wait for an already-started package verification when its paired callback throws synchronously, before release tooling returns the error.
 
 - Require a fully qualified Windows breakaway executable path so the launcher's current drive cannot change which payload it starts.
