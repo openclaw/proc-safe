@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { expect, test, vi } from "vitest";
+import { hostNativeTarget } from "../scripts/native-targets.mjs";
+import { readProcessIdentity } from "../src/identity.js";
 import { inspectFixture } from "../scripts/inspection-fixture.mjs";
 
 function fixture(code: string) {
@@ -39,3 +41,24 @@ test("requires a clean exit after inspection succeeds", async () => {
   await expect(inspectFixture(child, vi.fn())).rejects.toThrow();
   expect(child.exitCode).toBe(9);
 });
+
+test.runIf(process.platform === "darwin" && process.env.PROC_SAFE_NATIVE === "require")(
+  "the launcher reaps its suspended child when inspection fails", async () => {
+    const target = hostNativeTarget();
+    const child = spawn(`target/${target.rust}/release/proc-safe-inspect-fixture`,
+      ["--suspended", process.execPath, "-e", "process.exit(23)"], { stdio: ["pipe", "pipe", "inherit"], detached: true });
+    const failure = new Error("stop suspended inspection");
+    let observedPid = 0;
+    let observedBirth = 0;
+    await expect(inspectFixture(child, (pid: number) => {
+      const identity = readProcessIdentity(pid);
+      if (!identity) throw new Error("suspended child is missing");
+      expect(identity.parentPid).toBe(child.pid);
+      observedPid = pid;
+      observedBirth = identity.startTimeMicros;
+      throw failure;
+    })).rejects.toBe(failure);
+    expect(child.exitCode).toBe(0);
+    // A reused PID can already name a different process.
+    expect(readProcessIdentity(observedPid)?.startTimeMicros).not.toBe(observedBirth);
+  });

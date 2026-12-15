@@ -161,13 +161,8 @@ async function suspendedProof() {
   for (const mode of ["--suspended", "--suspended-empty-env"]) {
     for (let padding = 0; padding < 8; padding++) {
       // A stopped member must not expose the runner's group to orphan-group hangups.
-      const child = spawn(fixture, [mode, process.execPath, "x".repeat(padding)], { stdio: ["ignore", "pipe", "inherit"], detached: true });
-      const closed = once(child, "close");
-      let pid;
-      try {
-        const [ready] = await once(child.stdout, "data");
-        pid = Number(String(ready).trim());
-        assert.ok(Number.isInteger(pid) && pid > 0);
+      const child = spawn(fixture, [mode, process.execPath, "x".repeat(padding)], { stdio: ["pipe", "pipe", "inherit"], detached: true });
+      await inspectFixture(child, async pid => {
         const groups = listProcesses({ timeoutMs: 5000, pids: [process.pid, child.pid, pid] });
         assert.equal(groups.find(row => row.pid === child.pid).processGroupId, child.pid);
         assert.equal(groups.find(row => row.pid === pid).processGroupId, child.pid);
@@ -176,14 +171,8 @@ async function suspendedProof() {
         if (mode === "--suspended-empty-env") assert.equal(outcome, "refused");
         else outcomes.add(outcome);
         const worker = new Worker(new URL(import.meta.url), { workerData: { pid, suspended: true } });
-        const exited = once(worker, "exit");
-        assert.deepEqual(await once(worker, "message"), [outcome]);
-        assert.deepEqual(await exited, [0]);
-      } finally {
-        if (pid) process.kill(pid, "SIGKILL");
-        else child.kill();
-        await closed;
-      }
+        assert.equal(await readWorkerResult(worker), outcome);
+      });
     }
   }
   assert.deepEqual([...outcomes].sort(), ["read", "refused"]);

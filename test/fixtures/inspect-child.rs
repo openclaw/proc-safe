@@ -163,6 +163,7 @@ fn linux_fixture() -> bool {
 #[cfg(target_os = "macos")]
 fn suspended(args: &[String], empty_env: bool) {
     use std::ffi::CString;
+    use std::io::{self, Write};
     let strings: Vec<CString> = args
         .iter()
         .map(|value| CString::new(value.as_str()).unwrap())
@@ -182,6 +183,8 @@ fn suspended(args: &[String], empty_env: bool) {
     let mut attributes = std::ptr::null_mut();
     let mut pid = 0;
     unsafe {
+        // Keep exclusive wait ownership even if the launcher inherited SIGCHLD ignored.
+        assert_ne!(libc::signal(libc::SIGCHLD, libc::SIG_DFL), libc::SIG_ERR);
         assert_eq!(libc::posix_spawnattr_init(&mut attributes), 0);
         assert_eq!(
             libc::posix_spawnattr_setflags(
@@ -201,9 +204,18 @@ fn suspended(args: &[String], empty_env: bool) {
         libc::posix_spawnattr_destroy(&mut attributes);
         assert_eq!(result, 0);
     }
-    println!("{pid}");
-    let mut exit_status = 0;
+    let released = writeln!(io::stdout().lock(), "{pid}")
+        .and_then(|_| io::copy(&mut io::stdin().lock(), &mut io::sink()));
+    // Only this fixture reaps the child. Its PID stays reserved through the signal.
     unsafe {
-        assert_eq!(libc::waitpid(pid, &mut exit_status, 0), pid);
+        assert_eq!(libc::kill(pid, libc::SIGKILL), 0);
+        loop {
+            let waited = libc::waitpid(pid, std::ptr::null_mut(), 0);
+            if waited == pid {
+                break;
+            }
+            assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::Interrupted);
+        }
     }
+    released.unwrap();
 }
