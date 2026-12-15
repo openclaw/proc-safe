@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding } from "./native.js";
+import { readOption } from "./options.js";
 
 export type PageCacheResidency = {
   readonly pageSize: number;
@@ -13,8 +14,8 @@ export function samplePageCacheResidency(fd: number, options: { maxPages: number
   if (!Number.isInteger(fd) || fd < 0 || fd > 0x7fffffff) {
     throw new ProcSafeError("invalid-argument", "fd must be a nonnegative file descriptor");
   }
-  const maxPages = options?.maxPages;
-  if (!Number.isSafeInteger(maxPages) || maxPages < 1) {
+  const maxPages = readOption(options, "maxPages");
+  if (maxPages === undefined || !Number.isSafeInteger(maxPages) || maxPages < 1) {
     throw new ProcSafeError("invalid-argument", "maxPages must be a positive safe integer");
   }
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "page-cache sampling requires Linux");

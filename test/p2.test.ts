@@ -9,6 +9,15 @@ test.each([-1, 1.5, NaN, Infinity, 0x80000000])("diagnostics rejects invalid fd 
 test.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("diagnostics rejects invalid budget %s", maxPages => {
   expect(() => samplePageCacheResidency(0, { maxPages })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
+test("residency preserves a throwing budget getter after validating the descriptor", () => {
+  const cause = Symbol("budget");
+  let reads = 0;
+  const options = { get maxPages(): number { reads++; throw cause; } };
+  expect(() => samplePageCacheResidency(-1, options)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  expect(reads).toBe(0);
+  expect(() => samplePageCacheResidency(0, options)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  expect(reads).toBe(1);
+});
 test("raw spawn rejects NUL-containing arguments", () => {
   expect(() => spawnRawWithoutConsole({ executable: "node", args: ["a\0b"] })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });

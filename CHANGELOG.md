@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Preserve the original cause as `operation-failed` when reading an ancestry option throws, before any PID lookup.
+- Preserve the original cause as `operation-failed` when reading an ancestry option or page-residency sampling budget throws, before the native query.
 
 - Reject missing or aliased handles in Windows job output pipe records and release each acquired endpoint.
 
