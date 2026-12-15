@@ -1,3 +1,4 @@
+import { isProcSafeError } from "./error-instance.js";
 import { ProcSafeError, type ProcSafeErrorCode } from "./errors.js";
 
 const nativeCodes = new Set<ProcSafeErrorCode>([
@@ -7,9 +8,9 @@ const nativeCodes = new Set<ProcSafeErrorCode>([
 
 /** Internal native errors carry a closed code before the first colon. */
 export function fromNativeError(error: unknown): ProcSafeError {
+  if (isProcSafeError(error)) return error;
   let message = "native operation failed";
   try {
-    if (error instanceof ProcSafeError) return error;
     const text: unknown = error instanceof Error ? error.message : String(error);
     if (typeof text === "string") message = text;
   } catch { /* Inspecting or formatting an arbitrary thrown value can itself throw. */ }

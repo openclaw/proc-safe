@@ -10,7 +10,8 @@ describe("public contracts", () => {
     const read = () => { throw new Error("secondary failure"); };
     const revoked = Proxy.revocable({}, {});
     revoked.revoke();
-    for (const cause of [Object.create(null), new Proxy({}, { getPrototypeOf: read }), revoked.proxy,
+    const impersonator = new Proxy(Object.create(ProcSafeError.prototype), { get: read });
+    for (const cause of [Object.create(null), new Proxy({}, { getPrototypeOf: read }), revoked.proxy, impersonator,
       { toString: read }, Object.defineProperty(new Error(), "message", { get: read }),
       Object.assign(new Error(), { message: null }), Object.assign(new Error(), { message: 42 })]) {
       const error = fromNativeError(cause);
@@ -20,6 +21,11 @@ describe("public contracts", () => {
       expect(Object.is(error.cause, cause)).toBe(true);
       expect(error.details).toBeUndefined();
     }
+  });
+  test("native conversion preserves genuine typed errors and subclasses", () => {
+    class CustomError extends ProcSafeError {}
+    const error = new CustomError("timeout", "deadline reached");
+    expect(fromNativeError(error)).toBe(error);
   });
   test("native error codes require a colon delimiter", () => {
     for (const message of ["timeout!", "incomplete ", "access-deniedx", "timeout"]) {
