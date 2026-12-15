@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { readWorkerResult } from "./worker-result.mjs";
+import { releaseRetainedFixture } from "./windows-pin-proof-assertions.mjs";
 import { hostNativeTarget } from "./native-targets.mjs";
 import { readProcessIdentity } from "../dist/identity.js";
 import { readProcessCommand } from "../dist/inspect.js";
@@ -40,8 +41,6 @@ export async function proveRetainedExit() {
     const observation = await readWorkerResult(worker);
     assert.deepEqual(observation.identity, retained);
   } finally {
-    owner?.close();
-    helper.stdin.end("release\n");
-    assert.deepEqual(await closed, [0, null]);
+    await releaseRetainedFixture(owner, helper.stdin, closed);
   }
 }

@@ -1,7 +1,29 @@
 import { expect, test, vi } from "vitest";
-import { assertLifetimeOpenDenied } from "../scripts/windows-pin-proof-assertions.mjs";
+import { assertLifetimeOpenDenied, releaseRetainedFixture } from "../scripts/windows-pin-proof-assertions.mjs";
 import { fromNativeError } from "../src/native-error.js";
 import { ProcSafeError } from "../src/errors.js";
+
+test("a failed pin close still releases the helper and waits for its exit", async () => {
+  const failure = new Error("pin close failed");
+  const input = { end: vi.fn() };
+  let exited!: (status: [number, null]) => void;
+  const closed = new Promise(resolve => { exited = resolve; });
+  const result = releaseRetainedFixture({ close() { throw failure; } }, input, closed);
+  expect(input.end.mock.calls).toEqual([["release\n"]]);
+  let settled = false;
+  const observed = result.catch(error => { settled = true; return error; });
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  exited([0, null]);
+  expect(await observed).toBe(failure);
+});
+
+test("the retained fixture reports distinct cleanup failures in order", async () => {
+  const causes = [new Error("pin"), new Error("input"), new Error("helper")];
+  const result = releaseRetainedFixture({ close() { throw causes[0]; } },
+    { end() { throw causes[1]; } }, Promise.reject(causes[2]));
+  await expect(result).rejects.toMatchObject({ name: "AggregateError", errors: causes });
+});
 
 test("the denied pin proof requires OpenProcess to reject the lifetime-owner access", () => {
   const open = vi.fn(() => { throw fromNativeError(new Error("access-denied: OpenProcess failed (Win32 5)")); });
