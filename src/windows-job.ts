@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { isUint8Array } from "node:util/types";
 import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { NativeJob, NativeJobChild, NativePinnedProcess } from "./native-binding.js";
@@ -16,6 +17,7 @@ export type WindowsJobSpawnOptions = {
   readonly env?: Readonly<Record<string, string>>;
 };
 
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 const key = Symbol();
 const jobs = new WeakMap<WindowsJob, NativeJob>();
 const children = new WeakMap<WindowsJobChild, NativeJobChild>();
@@ -23,6 +25,16 @@ const pinned = new WeakMap<PinnedProcess, NativePinnedProcess>();
 let createChild: (native: NativeJobChild) => WindowsJobChild;
 function call<T>(fn: () => T): T {
   try { return fn(); } catch (error) { throw fromNativeError(error); }
+}
+function stdinByteLength(bytes: Buffer): number {
+  if (isUint8Array(bytes)) {
+    try {
+      if (Buffer.isBuffer(bytes)) return Reflect.get(typedArrayPrototype, "byteLength", bytes);
+    } catch {
+      // A proxy in the view's prototype chain can throw during the Buffer check.
+    }
+  }
+  return 0;
 }
 function binding() {
   if (process.platform !== "win32" || !["arm64", "x64"].includes(process.arch)) {
@@ -133,7 +145,8 @@ export class WindowsJobChild implements Disposable {
   readStderr(maxBytes: number): Buffer | null { uint(maxBytes, "maxBytes", 1); return call(() => nativeOwner(children, this).readStderr(maxBytes)); }
   /** A positive result has already released that prefix; acceptance is not consumption. */
   writeStdin(bytes: Buffer): number | null {
-    if (!Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > 0xffffffff) {
+    const length = stdinByteLength(bytes);
+    if (length === 0 || length > 0xffffffff) {
       throw new ProcSafeError("invalid-argument", "stdin bytes must be a nonempty Buffer with unsigned 32-bit length");
     }
     return call(() => nativeOwner(children, this).writeStdin(bytes));
