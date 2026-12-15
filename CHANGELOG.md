@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report unrecognized native errors as `operation-failed` when their messages lack a code delimiter.
+
 ## 0.9.0 - 2026-12-01
 
 **Highlights:** Confirm owned child shutdown on Linux 4.4.

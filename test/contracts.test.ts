@@ -1,10 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { execFileSync } from "node:child_process";
+import { fromNativeError } from "../src/native-error.js";
 import { ProcSafeError } from "../src/errors.js";
 import { readProcessIdentity, readProcessAncestry } from "../src/identity.js";
 import { readProcessCoalition } from "../src/darwin.js";
 
 describe("public contracts", () => {
+  test("native error codes require a colon delimiter", () => {
+    for (const message of ["timeout!", "incomplete ", "access-deniedx", "timeout"]) {
+      const cause = new Error(message);
+      expect(fromNativeError(cause)).toMatchObject({ code: "operation-failed", message, cause });
+    }
+    expect(fromNativeError(new Error("timeout: expired")).code).toBe("timeout");
+  });
   test.each([0, -1, 1.5, NaN, Infinity, 0x1_0000_0000])("rejects invalid PID %s", pid => {
     expect(() => readProcessIdentity(pid)).toThrow(ProcSafeError);
     expect(() => readProcessIdentity(pid)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
