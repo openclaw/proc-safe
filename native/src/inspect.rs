@@ -313,6 +313,40 @@ fn foreign_bytes_remaining(address: usize, narrow: bool) -> usize {
     }
 }
 
+#[cfg(any(windows, test))]
+fn check_region_size(
+    actual: usize,
+    expected: usize,
+    failure: impl FnOnce() -> napi::Error,
+) -> Result<()> {
+    if actual == 0 {
+        return Err(failure());
+    }
+    if actual != expected {
+        return Err(crate::error::failure(
+            "layout-mismatch",
+            "invalid memory region information length",
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_short_region_query_does_not_consult_last_error() {
+    let no_error = || panic!("last error is undefined after a successful query");
+    assert!(check_region_size(48, 48, no_error).is_ok());
+    for length in [1, 47, 49] {
+        assert!(
+            check_region_size(length, 48, no_error)
+                .unwrap_err()
+                .reason
+                .starts_with("layout-mismatch:")
+        );
+    }
+    let denied = check_region_size(0, 48, || failure("access-denied", "query denied"));
+    assert!(denied.unwrap_err().reason.starts_with("access-denied:"));
+}
+
 #[test]
 fn wow64_ranges_can_end_at_but_never_cross_four_gib() {
     for size in [2, 4, 20, 76, 4096] {
@@ -531,17 +565,17 @@ mod windows {
                 ));
             }
             let mut region: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-            if unsafe {
+            let actual = unsafe {
                 VirtualQueryEx(
                     handle,
                     cursor as *const c_void,
                     &mut region,
                     size_of::<MEMORY_BASIC_INFORMATION>(),
                 )
-            } != size_of::<MEMORY_BASIC_INFORMATION>()
-            {
-                return Err(win_error("VirtualQueryEx"));
-            }
+            };
+            check_region_size(actual, size_of::<MEMORY_BASIC_INFORMATION>(), || {
+                win_error("VirtualQueryEx")
+            })?;
             let base = region.BaseAddress as usize;
             let end = base
                 .checked_add(region.RegionSize)

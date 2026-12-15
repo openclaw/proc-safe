@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `layout-mismatch` if Windows returns an unexpected nonzero memory-region record size while inspecting selected environment variables.
+
 - Keep Windows WOW64 command and environment reads inside the target’s 32-bit address space, including when a string or memory region straddles the boundary.
 
 - Report `layout-mismatch` when a Windows AppContainer SID size query unexpectedly succeeds without a buffer.
