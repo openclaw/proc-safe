@@ -79,8 +79,10 @@ unsafe extern "C" {
 }
 
 fn read_kernel_object(pid: u32) -> Result<Option<ProcessIdentity>> {
-    let Some(info) = read_kernel_info(pid)? else {
-        return Ok(None);
+    let info = match read_kernel_info(pid)? {
+        KernelRecord::Present(info) => info,
+        KernelRecord::Missing => return Ok(None),
+        KernelRecord::Denied(error) => return Err(io(error)),
     };
     let micros = (info.seconds as u64)
         .checked_mul(1_000_000)
@@ -97,16 +99,30 @@ fn read_kernel_object(pid: u32) -> Result<Option<ProcessIdentity>> {
     .map(Some)
 }
 
-pub(crate) fn read_kernel_info(pid: u32) -> Result<Option<BsdIdentity>> {
+pub(crate) enum KernelRecord {
+    Present(BsdIdentity),
+    Missing,
+    Denied(std::io::Error),
+}
+
+fn kernel_io(error: std::io::Error) -> Result<KernelRecord> {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        Ok(KernelRecord::Denied(error))
+    } else {
+        Err(io(error))
+    }
+}
+
+pub(crate) fn read_kernel_info(pid: u32) -> Result<KernelRecord> {
     let mut info = BsdIdentity::default();
     let result = unsafe { proc_safe_read_bsd_identity(pid, &mut info) };
     if result == 1 {
         if unsafe { libc::kill(pid as i32, 0) } == -1 {
             let error = std::io::Error::last_os_error();
             if error.raw_os_error() == Some(libc::ESRCH) {
-                return Ok(None);
+                return Ok(KernelRecord::Missing);
             }
-            return Err(io(error));
+            return kernel_io(error);
         }
         return Err(failure(
             "incomplete",
@@ -120,7 +136,7 @@ pub(crate) fn read_kernel_info(pid: u32) -> Result<Option<BsdIdentity>> {
                 "invalid Darwin kinfo_proc layout",
             ));
         }
-        return Err(io(std::io::Error::from_raw_os_error(-result)));
+        return kernel_io(std::io::Error::from_raw_os_error(-result));
     }
     if info.pid != pid || info.seconds <= 0 || !(0..1_000_000).contains(&info.microseconds) {
         return Err(failure(
@@ -128,5 +144,5 @@ pub(crate) fn read_kernel_info(pid: u32) -> Result<Option<BsdIdentity>> {
             "invalid Darwin kernel process identity",
         ));
     }
-    Ok(Some(info))
+    Ok(KernelRecord::Present(info))
 }

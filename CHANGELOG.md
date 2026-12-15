@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep an enumerated Darwin process as an unknown census row when its fallback kernel record is inaccessible.
+
 - Reject sparse detached-fixture argument lists before spawning and retain each validated argument.
 - Reject malformed filesystem grant lists, paths, arguments and environment values with `invalid-argument` before preparing a launch.
 - Apply the validated page limit throughout a Linux residency sample.

@@ -1,7 +1,7 @@
 use super::{ProcessSnapshot, macos};
 use crate::{
     error::{failure, io},
-    identity::read_process_identity,
+    identity::{macos::KernelRecord, read_process_identity},
 };
 use napi::Result;
 use std::{
@@ -82,8 +82,10 @@ fn topology(pid: u32, caller_uid: u32) -> Result<Option<ProcessSnapshot>> {
             Some(libc::ESRCH) => {
                 // libproc hides zombies and processes already exiting. Only those
                 // kernel records, plus the absence check, may replace the short record.
-                let Some(kernel) = crate::identity::macos::read_kernel_info(pid)? else {
-                    return Ok(None);
+                let kernel = match crate::identity::macos::read_kernel_info(pid)? {
+                    KernelRecord::Missing => return Ok(None),
+                    KernelRecord::Denied(_) => return Ok(Some(row)),
+                    KernelRecord::Present(kernel) => kernel,
                 };
                 if kernel.state != libc::SZOMB && kernel.exiting == 0 {
                     return Ok(Some(row));
