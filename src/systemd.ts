@@ -145,6 +145,7 @@ export class SystemdBus implements AsyncDisposable {
     if (!Array.isArray(args)) invalid("args must be an array");
     const encoded = [];
     const count = args.length;
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) invalid("invalid systemd argument count");
     for (let index = 0; index < count; index++) {
       const arg = args[index];
       if (!arg) invalid("invalid systemd argument");

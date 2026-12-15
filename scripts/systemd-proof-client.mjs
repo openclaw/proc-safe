@@ -46,6 +46,11 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     const growing = [{ type: "s", get value() { growing.push({ type: "s", value: "extra" }); return "one"; } }];
     same(await bus.call(at("Echo"), growing, options), ["one"]);
     await fails(() => bus.call(at("Echo"), new Array(1), options), "invalid-argument");
+    for (const length of [-1, 0.5, NaN, Infinity, 0x100000000, "0", { valueOf: lateGetter }]) {
+      const args = new Proxy([], { get: (_, key) => key === "length" ? length : lateGetter() });
+      await fails(() => bus.call(at("Increment"), args, options), "invalid-argument");
+    }
+    same(await bus.call(at("Count"), [], options), [0]);
     same(await bus.call(at("Big"), [], options), [18446744073709551615n]);
     same(await bus.call(at("Nothing"), [], options), []);
     same(await bus.call(at("Scalars"), [
