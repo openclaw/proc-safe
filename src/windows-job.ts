@@ -210,12 +210,15 @@ export function spawnWindowsProcess(command: string, args: readonly string[], op
   const payloadArgs: string[] = [];
   for (const arg of args) payloadArgs.push(text(arg, "argument", true));
   if (spawnOptions.shell) throw new ProcSafeError("invalid-argument", "breakaway spawning does not support a shell");
+  const argv0 = text(spawnOptions.argv0 ?? command, "argv0", true);
+  const verbatim = spawnOptions.windowsVerbatimArguments ?? false;
+  if (typeof verbatim !== "boolean") throw new ProcSafeError("invalid-argument", "windowsVerbatimArguments must be boolean");
   const require = createRequire(import.meta.url);
   const nativePackage = require.resolve(`@openclaw/proc-safe-win32-${process.arch}-msvc`);
   const launcher = path.join(path.dirname(nativePackage), "proc-safe-spawn.exe");
   // Node supplies all pipes and its CRT descriptor table to the native launcher.
   // The payload inherits them unchanged, including the existing JSON IPC channel.
-  return spawn(launcher, [spawnOptions.windowsVerbatimArguments ? "verbatim" : "quoted", spawnOptions.argv0 ?? command, command, ...payloadArgs], {
+  return spawn(launcher, [verbatim ? "verbatim" : "quoted", argv0, command, ...payloadArgs], {
     ...spawnOptions,
     argv0: undefined,
     windowsVerbatimArguments: false,

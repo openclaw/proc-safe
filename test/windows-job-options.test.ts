@@ -76,6 +76,24 @@ test("breakaway refuses shell execution and unsupported platforms", () => {
   expect(() => spawnWindowsProcess("node", [], { breakawayFromJob: true })).toThrow(expect.objectContaining({ code: "unsupported-platform" }));
 });
 
+test("breakaway validates the payload options that the launcher replaces", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  vi.mocked(spawn).mockClear();
+  const command = "C:\\node.exe";
+  const toString = vi.fn(() => "alias");
+  for (const options of [{ argv0: { toString } }, { argv0: "bad\0name" },
+    { windowsVerbatimArguments: "false" }, { windowsVerbatimArguments: 0 }]) {
+    // @ts-expect-error JavaScript callers can supply invalid spawn options
+    expect(() => spawnWindowsProcess(command, [], { breakawayFromJob: true, ...options }))
+      .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  }
+  expect(toString).not.toHaveBeenCalled();
+  expect(spawn).not.toHaveBeenCalled();
+  spawnWindowsProcess(command, [], { breakawayFromJob: true, argv0: "", windowsVerbatimArguments: true });
+  expect(spawn).toHaveBeenLastCalledWith(expect.any(String), ["verbatim", "", command],
+    expect.objectContaining({ windowsVerbatimArguments: false }));
+});
+
 test("breakaway launches the arguments seen during validation", () => {
   Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   let reads = 0;
