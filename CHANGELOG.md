@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Return `null` for Linux identity, ancestry and command queries when the number identifies a non-leader thread.
+- Return `null` for Linux identity, ancestry and command queries when the number identifies a non-leader thread. Report `incomplete` if its thread-group ID disappears during observation.
 
 - Validate the alignment and bounds of a Windows process-owner SID before using it in a census row.
 

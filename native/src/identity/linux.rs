@@ -161,15 +161,23 @@ pub(crate) fn process_directory(root: &procfs::View, pid: u32) -> Result<Option<
     let Some(status) = process_entry(root, pid, read)? else {
         return Ok(None);
     };
-    if procfs::status_value(&status, b"Pid:") != Some(name.as_bytes()) {
+    Ok(is_group_leader(&status, pid)?.then_some(directory))
+}
+
+fn is_group_leader(status: &[u8], pid: u32) -> Result<bool> {
+    if procfs::status_value(status, b"Pid:") != Some(pid.to_string().as_bytes()) {
         return Err(failure("layout-mismatch", "procfs task ID does not match"));
     }
-    let tgid = procfs::status_value(&status, b"Tgid:")
+    let tgid = procfs::status_value(status, b"Tgid:")
+        .filter(|bytes| bytes.iter().all(u8::is_ascii_digit))
         .and_then(|value| std::str::from_utf8(value).ok())
         .and_then(|value| value.parse::<i32>().ok())
-        .filter(|&value| value > 0)
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs thread-group ID"))?;
-    Ok((tgid as u32 == pid).then_some(directory))
+    if tgid == 0 {
+        // The pinned PID can outlive the thread group's PID link during teardown.
+        return Err(failure("incomplete", "procfs thread-group ID unavailable"));
+    }
+    Ok(tgid as u32 == pid)
 }
 
 pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessIdentity>> {
@@ -239,6 +247,32 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
 #[cfg(test)]
 mod tests {
     use super::{boot_epoch_lower, clock_sample_bounds, group_exited, mount_permissive};
+
+    #[test]
+    fn distinguishes_a_detached_group_from_a_non_leader() {
+        let leader = |bytes: &[u8]| super::is_group_leader(bytes, 9);
+        assert!(leader(b"Pid:\t9\nTgid:\t9\n").unwrap());
+        assert!(!leader(b"Pid:\t9\nTgid:\t8\n").unwrap());
+        assert!(
+            leader(b"Pid:\t9\nTgid:\t0\n")
+                .unwrap_err()
+                .reason
+                .starts_with("incomplete:")
+        );
+        for fields in [
+            "Pid: 8\nTgid: 9",
+            "Pid: 9",
+            "Pid: 9\nTgid: -1",
+            "Pid: 9\nTgid: +9",
+        ] {
+            assert!(
+                leader(fields.as_bytes())
+                    .unwrap_err()
+                    .reason
+                    .starts_with("layout-mismatch:")
+            );
+        }
+    }
 
     #[test]
     fn finds_visibility_options_in_non_utf8_mount_tables() {
