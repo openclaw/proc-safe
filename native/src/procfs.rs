@@ -80,12 +80,7 @@ fn original_entry(parent: &File, name: &CStr, flags: libc::c_int) -> IoResult<Fi
     }
 }
 
-fn thread_paths(root: &View) -> IoResult<&ThreadPaths> {
-    if let Some(file) = root.thread.get() {
-        return Ok(file);
-    }
-    let link = original_entry(root, c"thread-self", libc::O_PATH)?;
-    let mut text = [0u8; 64];
+pub(crate) fn link_bytes<'a>(link: &File, text: &'a mut [u8]) -> IoResult<&'a [u8]> {
     let len = unsafe {
         libc::readlinkat(
             link.as_raw_fd(),
@@ -100,7 +95,16 @@ fn thread_paths(root: &View) -> IoResult<&ThreadPaths> {
     if len as usize >= text.len() {
         return Err(crossed_mount());
     }
-    let mut parts = text[..len as usize].split(|&b| b == b'/');
+    Ok(&text[..len as usize])
+}
+
+fn thread_paths(root: &View) -> IoResult<&ThreadPaths> {
+    if let Some(file) = root.thread.get() {
+        return Ok(file);
+    }
+    let link = original_entry(root, c"thread-self", libc::O_PATH)?;
+    let mut text = [0u8; 64];
+    let mut parts = link_bytes(&link, &mut text)?.split(|&b| b == b'/');
     let (Some(pid), Some(b"task"), Some(tid), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
     else {

@@ -1,3 +1,5 @@
+mod time;
+
 use super::{ProcessIdentity, identity};
 use crate::error::{failure, io};
 use crate::procfs;
@@ -62,11 +64,11 @@ fn clock_nanos(clock: libc::clockid_t) -> Result<i128> {
     Ok(i128::from(time.tv_sec) * 1_000_000_000 + i128::from(time.tv_nsec))
 }
 
-fn boot_epoch_bounds() -> Result<(i128, i128)> {
+fn boot_epoch_bounds() -> Result<((i128, i128), i128)> {
     let before = clock_nanos(libc::CLOCK_BOOTTIME)?;
     let realtime = clock_nanos(libc::CLOCK_REALTIME)?;
     let after = clock_nanos(libc::CLOCK_BOOTTIME)?;
-    clock_sample_bounds(before, realtime, after)
+    Ok((clock_sample_bounds(before, realtime, after)?, after))
 }
 
 fn clock_sample_bounds(before: i128, realtime: i128, after: i128) -> Result<(i128, i128)> {
@@ -184,31 +186,7 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
     let Some(directory) = process_directory(root, pid)? else {
         return Ok(None);
     };
-    let before = boot_epoch_bounds()?;
-    let read = procfs::read_entry(root, &directory, c"stat");
-    let Some(stat) = process_entry(root, pid, read)? else {
-        return Ok(None);
-    };
-    let after = boot_epoch_bounds()?;
-    let prefix = format!("{pid} (");
-    let end = stat
-        .iter()
-        .rposition(|byte| *byte == b')')
-        .ok_or_else(|| failure("layout-mismatch", "invalid procfs comm field"))?;
-    if !stat.starts_with(prefix.as_bytes()) || end < prefix.len() - 1 {
-        return Err(failure("layout-mismatch", "procfs PID does not match"));
-    }
-    let numeric = std::str::from_utf8(&stat[end + 1..])
-        .map_err(|_| failure("layout-mismatch", "invalid procfs numeric fields"))?;
-    let fields: Vec<_> = numeric.split_whitespace().collect();
-    let parent: u32 = fields
-        .get(1)
-        .and_then(|v| v.parse().ok())
-        .ok_or_else(|| failure("layout-mismatch", "invalid procfs parent PID"))?;
-    let ticks: u64 = fields
-        .get(19)
-        .and_then(|v| v.parse().ok())
-        .ok_or_else(|| failure("layout-mismatch", "invalid procfs start ticks"))?;
+    let offset = time::boottime_offset(root)?;
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     if hz <= 0 {
         return Err(failure(
@@ -216,10 +194,28 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
             "clock tick frequency is unavailable",
         ));
     }
+    let shifted = offset != 0 && time::stat_uses_namespace(hz as u64, offset)?;
+    let (before, _) = boot_epoch_bounds()?;
+    let read = procfs::read_entry(root, &directory, c"stat");
+    let Some(stat) = process_entry(root, pid, read)? else {
+        return Ok(None);
+    };
+    let (after, now) = boot_epoch_bounds()?;
+    let fields = stat_fields(pid, &stat)?;
+    let parent: u32 = fields
+        .get(1)
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs parent PID"))?;
+    let ticks = birth_ticks(&fields)?;
+    let ticks = if shifted {
+        time::host_ticks(ticks, hz as u64, offset, now)?
+    } else {
+        ticks
+    };
     let since_boot = u128::from(ticks) * 1_000_000 / hz as u128;
     let lower = boot_epoch_lower(before, after, i128::from(hz))?;
     // /proc btime truncates a whole second in addition to the birth tick.
-    let micros = lower.div_euclid(1000) + since_boot as i128;
+    let micros = (lower + offset).div_euclid(1000) + since_boot as i128;
     let micros = u64::try_from(micros)
         .map_err(|_| failure("layout-mismatch", "process start time overflow"))?;
     let since_boot = u64::try_from(since_boot).map_err(|_| {
@@ -232,7 +228,6 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
         .first()
         .filter(|value| value.len() == 1)
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs process state"))?;
-    // The leader can remain a zombie while another thread still runs.
     identity(
         pid,
         parent,
@@ -242,6 +237,27 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
         group_exited(state, fields.get(17).copied())?,
     )
     .map(Some)
+}
+
+fn stat_fields(pid: u32, stat: &[u8]) -> Result<Vec<&str>> {
+    let prefix = format!("{pid} (");
+    let end = stat
+        .iter()
+        .rposition(|byte| *byte == b')')
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs comm field"))?;
+    if !stat.starts_with(prefix.as_bytes()) || end < prefix.len() - 1 {
+        return Err(failure("layout-mismatch", "procfs PID does not match"));
+    }
+    let numeric = std::str::from_utf8(&stat[end + 1..])
+        .map_err(|_| failure("layout-mismatch", "invalid procfs numeric fields"))?;
+    Ok(numeric.split_whitespace().collect())
+}
+
+fn birth_ticks(fields: &[&str]) -> Result<u64> {
+    fields
+        .get(19)
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs start ticks"))
 }
 
 #[cfg(test)]

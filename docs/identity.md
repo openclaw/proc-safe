@@ -60,7 +60,12 @@ discontinuities throw `incomplete`. This bound does not limit wall-clock
 corrections since the process was born: historical epoch time cannot be recovered
 after those corrections. The estimate can change between reads, while
 `startTimeSinceBootMicros` remains stable and tick-quantized. Use the latter for
-identity and parentage comparisons. Neither value is cached.
+identity and parentage comparisons across readers in the same PID namespace on the
+same boot. With a nonzero time-namespace offset, proc-safe brackets the birth of
+a fresh thread to determine whether this kernel shifts procfs birth ticks. It
+caches a conclusive kernel convention and returns host-relative ticks. An
+ambiguous convention, ambiguous rounding, or an offset for a different time
+namespace yields `incomplete`. Process birth observations are never cached.
 
 On macOS, protected processes such as `login` can deny `proc_pidinfo` while
 still exposing their exact birth time and parent through `KERN_PROC_PID`.

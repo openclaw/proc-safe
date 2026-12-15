@@ -34,6 +34,15 @@ try {
     } else {
       execFileSync("sudo", ["-n", "unshare", "--mount", "--propagation", "private",
         process.execPath, join(workspace, "scripts", "linux-proc-mount-proof.mjs")], { cwd: workspace, env, stdio: "inherit" });
+      const timeNamespace = spawnSync("sudo", ["-n", "unshare", "--time", "--fork", "--boottime", "1", "true"]);
+      if (timeNamespace.status === 0) {
+        const offset = join(directory, "time-offset");
+        execFileSync("cc", [join(workspace, "test", "fixtures", "linux-time-offset.c"), "-o", offset]);
+        execFileSync("sudo", ["-n", process.execPath, join(workspace, "scripts", "linux-time-view-proof.mjs"), offset],
+          { cwd: workspace, env, stdio: "inherit" });
+      } else {
+        console.log(JSON.stringify({ proof: "linux-time-view", available: false, reason: "time namespace unavailable" }));
+      }
       const pidNamespace = spawnSync("sudo", ["-n", "unshare", "--mount", "--pid", "--fork", "--mount-proc", "true"], { encoding: "utf8" });
       if (pidNamespace.status === 0) {
         const namespace = ["--mount", "--pid", "--fork"];
