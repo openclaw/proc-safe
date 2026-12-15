@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Reject sparse command-inspection environment key lists with `invalid-argument` before native access.
 - Resolve the selected Node installation’s npm symlink in package checks when another npm appears first on PATH.
-
 - Report unrecognized native errors as `operation-failed` when their messages lack a code delimiter.
 
 ## 0.9.0 - 2026-12-01

@@ -28,6 +28,11 @@ test.each(["", "a=b", "a\0b"]) ("inspection rejects invalid environment key %j",
   expect(() => readProcessCommand(process.pid, { environmentKeys: [key] })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
+test("inspection rejects sparse environment key selections before native access", () => {
+  expect(() => readProcessCommand(process.pid, { environmentKeys: new Array<string>(1) }))
+    .toThrow(expect.objectContaining({ code: "invalid-argument" }));
+});
+
 test.runIf(process.env.PROC_SAFE_NATIVE === "require")("real command inspection and Worker boundary", () => {
   const output = execFileSync(process.execPath, ["scripts/inspect-proof.mjs"], { encoding: "utf8", timeout: 10_000 });
   console.log(output.trim());
