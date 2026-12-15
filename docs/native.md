@@ -5,8 +5,9 @@ The [systemd capability](systemd.md) loads `libsystemd.so.0` lazily through `dlo
 with no link-time dependency. Each connection's dedicated native thread owns its
 bus, messages, credentials, and cleanup. N-API asynchronous tasks deliver owned
 results; no sd-bus work or caller callbacks execute on the JavaScript thread.
-The common loader selects exactly one matching optional package. It captures the import-time
-async context so native registration does not retain the first operation's request scope.
+The common loader selects exactly one matching optional package. The root and capability
+entries share the async context captured at import time. Reading status later does not
+capture that request's scope for native registration.
 It caches load attempts, never starts child processes, and never downloads or compiles code.
 
 Windows jobs live in `windows_job.rs`. Native owners close job, process, and pipe handles;

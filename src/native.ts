@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { inImportContext } from "./native-context.js";
 import { closeSync, openSync, readSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { ProcSafeError } from "./errors.js";
@@ -7,7 +7,6 @@ import { isMissingNativePackage } from "./native-load-error.js";
 import type { ProcSafeNativeMode, ProcSafeNativeStatusReason } from "./native-status.js";
 
 const require = createRequire(import.meta.url);
-const initialize = AsyncLocalStorage.snapshot();
 let binding: NativeBinding | undefined;
 let attempted = false;
 let loadError: unknown;
@@ -204,7 +203,7 @@ export function getNativeBinding(): NativeBinding | undefined {
     try {
       const selected = target();
       if (selected) {
-        const candidate = initialize(() => require(`@openclaw/proc-safe-${selected}`)) as NativeBinding;
+        const candidate = inImportContext(() => require(`@openclaw/proc-safe-${selected}`)) as NativeBinding;
         loadOutcome = { reason: typeof candidate?.readProcessIdentity === "function" ? "loaded" : "capability-missing" };
         binding = candidate;
       } else loadOutcome = { reason: "unsupported-target" };

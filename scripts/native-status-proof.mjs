@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,8 +10,10 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 
 async function observe(url, probe) {
   const { getProcSafeNativeStatus } = await import(url);
-  const before = await getProcSafeNativeStatus();
-  const after = await getProcSafeNativeStatus({ probe });
+  const requests = new AsyncLocalStorage();
+  globalThis[Symbol.for("proc-safe.status-proof")] = requests;
+  const before = await requests.run("read-status", () => getProcSafeNativeStatus());
+  const after = await requests.run("probe", () => getProcSafeNativeStatus({ probe }));
   assert.deepEqual(await getProcSafeNativeStatus(), after);
   if (after.reason === "load-failed") {
     const { readProcessIdentity } = await import(new URL("./identity.js", url));
@@ -77,11 +80,12 @@ if (!isMainThread) {
       ['throw Object.assign(new Error("PRIVATE_SENTINEL/path"), { code: "PRIVATE_SENTINEL/code" })', "load-failed", "UNKNOWN"],
       ['throw { get code() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
       ['module.exports = { get readProcessIdentity() { throw new Error("PRIVATE_SENTINEL"); } }', "load-failed", "UNKNOWN"],
+      ['if (globalThis[Symbol.for("proc-safe.status-proof")].getStore() !== undefined) throw new Error("request retained"); module.exports = { readProcessIdentity() {} }', "loaded", undefined],
       ['module.exports = {}', "capability-missing", undefined],
     ]) {
       writeFileSync(join(packagePath, "index.cjs"), source);
       const observation = child(isolatedUrl, "require", runner);
-      check(observation, reason);
+      check(observation, reason, reason === "loaded");
       assert.equal(observation.after.loadErrorCode, code);
       assert.equal(observation.before.reason, "not-probed");
     }

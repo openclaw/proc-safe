@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the package import context for native initialization after a status-only call in another async context.
+
 - Keep failed native bindings out of the cache when inspecting a capability throws.
 
 - Ignore call-only reply budget options when opening a systemd connection.

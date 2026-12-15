@@ -93,7 +93,7 @@ if (!isMainThread) {
       copyFileSync(process.execPath, runtime);
       const dist = join(directory, "dist");
       mkdirSync(dist);
-      for (const name of ["windows-token", "native", "native-error", "native-load-error", "errors"]) {
+      for (const name of ["windows-token", "native", "native-context", "native-error", "native-load-error", "errors"]) {
         copyFileSync(new URL(`../dist/${name}.js`, import.meta.url), join(dist, `${name}.js`));
       }
       cpSync(new URL("../package.json", import.meta.url), join(directory, "package.json"));
