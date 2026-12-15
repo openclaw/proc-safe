@@ -46,6 +46,8 @@ restricted too. Restart the process after changing its visibility policy or proc
 mount. A successful observation can still describe an exited kernel object;
 compare `startTimeSinceBootMicros` when present, otherwise `startTimeMicros`.
 
+On Linux, a zombie thread-group leader can have surviving threads. `exited` becomes true for a retained zombie once its thread count reaches one.
+
 On Linux, `startTimeMicros` is an estimate in the **current** wall-clock frame,
 computed from the process's boot-relative birth and bracketed realtime/boottime
 samples at each read. Its uncertainty relative to that frame is less than

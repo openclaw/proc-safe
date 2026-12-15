@@ -172,13 +172,19 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
         .first()
         .filter(|value| value.len() == 1)
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs process state"))?;
+    // The leader can remain a zombie while another thread still runs.
+    let threads: u32 = fields
+        .get(17)
+        .and_then(|v| v.parse().ok())
+        .filter(|&count| count > 0)
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs thread count"))?;
     identity(
         pid,
         parent,
         micros,
         1_000_000.0 / hz as f64,
         Some(since_boot),
-        matches!(*state, "Z" | "X" | "x"),
+        threads == 1 && matches!(*state, "Z" | "X" | "x"),
     )
     .map(Some)
 }

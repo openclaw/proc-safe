@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep a Linux process live in identity results while another thread survives its thread-group leader.
+
 - Select the same Linux libc target for native builds, installed-package checks and runtime loading when the diagnostic report is inconclusive.
 
 - Use the package import context for native initialization and capability inspection after a status-only call in another async context.
