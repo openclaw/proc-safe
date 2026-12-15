@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report an unverifiable Linux procfs mount without claiming a mount crossing when its verification records are unreadable.
+
 - Check complete glibc symbol versions in Linux package verification so an unrecognized ABI requirement cannot pass as an older one.
 
 - Share the systemd close acknowledgement with reentrant callers, including async hooks, so every caller waits for the native connection owner to finish.

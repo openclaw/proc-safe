@@ -207,7 +207,10 @@ fn legacy_open(root: &View, directory: &File, path: &[u8], flags: libc::c_int) -
 
 pub(crate) fn observation_error(err: std::io::Error) -> napi::Error {
     if err.raw_os_error() == Some(libc::EXDEV) {
-        failure("incomplete", "process observation crossed a procfs mount")
+        failure(
+            "incomplete",
+            "could not verify a single procfs mount for the process observation",
+        )
     } else {
         io(err)
     }
@@ -278,6 +281,21 @@ pub(crate) fn root() -> Result<View> {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn unavailable_mount_metadata_does_not_claim_a_crossing() {
+        let view = View {
+            // A non-directory supplies no thread-self or fdinfo records.
+            root: File::open("/dev/null").unwrap(),
+            thread: OnceCell::new(),
+        };
+        let directory = File::open("/proc/self").unwrap();
+        let error = legacy_open(&view, &directory, b"status", libc::O_RDONLY).unwrap_err();
+        assert_eq!(
+            observation_error(error).reason,
+            "incomplete: could not verify a single procfs mount for the process observation"
+        );
+    }
 
     #[test]
     fn legacy_traversal_rejects_an_intermediate_symlink_on_the_same_mount() {
