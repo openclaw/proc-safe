@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
 
+import { finished } from "node:stream/promises";
+
+async function releaseInput(input) {
+  const flushed = finished(input, { readable: false, cleanup: true });
+  try {
+    input.end("release\n");
+    await flushed;
+  } catch (error) {
+    input.destroy();
+    await flushed.catch(() => {});
+    throw error;
+  }
+}
+
 export async function releaseRetainedFixture(pin, input, closed) {
   const errors = [];
   try { pin?.close(); } catch (error) { errors.push(error); }
-  try { input.end("release\n"); } catch (error) { errors.push(error); }
-  try { assert.deepEqual(await closed, [0, null]); } catch (error) { errors.push(error); }
+  const results = await Promise.allSettled([releaseInput(input), closed.then(status => assert.deepEqual(status, [0, null]))]);
+  for (const result of results) if (result.status === "rejected") errors.push(result.reason);
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, "failed to release retained process fixture");
 }
