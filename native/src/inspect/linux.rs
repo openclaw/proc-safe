@@ -21,7 +21,7 @@ fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_at(root: &File, directory: &File, name: &CStr) -> Result<Vec<u8>> {
+fn read_at(root: &procfs::View, directory: &File, name: &CStr) -> Result<Vec<u8>> {
     bounded_read(
         procfs::open_at(root, directory, name, libc::O_RDONLY | libc::O_NOFOLLOW)
             .map_err(procfs::observation_error)?,
@@ -29,7 +29,7 @@ fn read_at(root: &File, directory: &File, name: &CStr) -> Result<Vec<u8>> {
     )
 }
 
-fn executable(root: &File, directory: &File) -> Result<String> {
+fn executable(root: &procfs::View, directory: &File) -> Result<String> {
     let link = procfs::open_at(root, directory, c"exe", libc::O_PATH | libc::O_NOFOLLOW)
         .map_err(procfs::observation_error)?;
     let mut bytes = vec![0; LINK_LIMIT];
@@ -123,7 +123,12 @@ fn start_ticks(bytes: &[u8], pid: u32) -> Result<u64> {
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs start ticks"))
 }
 
-fn observe(root: &File, directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand> {
+fn observe(
+    root: &procfs::View,
+    directory: &File,
+    pid: u32,
+    keys: &[String],
+) -> Result<ProcessCommand> {
     let before = start_ticks(&read_at(root, directory, c"stat")?, pid)?;
     let executable = executable(root, directory)?;
     let argv = arguments(&read_at(root, directory, c"cmdline")?)?;

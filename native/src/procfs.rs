@@ -1,14 +1,31 @@
 use crate::error::{failure, io};
 use napi::Result;
 use std::{
+    cell::OnceCell,
     ffi::{CStr, CString},
     fs::{File, OpenOptions},
     io::{Read, Result as IoResult},
     os::{
-        fd::{AsRawFd, FromRawFd},
-        unix::fs::OpenOptionsExt,
+        fd::{AsRawFd, FromRawFd, IntoRawFd},
+        unix::fs::{MetadataExt, OpenOptionsExt},
     },
 };
+
+pub(crate) struct View {
+    root: File,
+    fdinfo: OnceCell<File>,
+}
+
+impl std::ops::Deref for View {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.root
+    }
+}
+
+fn crossed_mount() -> std::io::Error {
+    std::io::Error::from_raw_os_error(libc::EXDEV)
+}
 
 fn raw_open_at(directory: &File, name: &CStr, flags: libc::c_int) -> IoResult<File> {
     let fd = unsafe {
@@ -25,23 +42,92 @@ fn raw_open_at(directory: &File, name: &CStr, flags: libc::c_int) -> IoResult<Fi
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-// Older kernels expose descriptor mount identities in the calling thread's fdinfo.
-fn mount_id(root: &File, file: &File) -> IoResult<u64> {
-    let name = CString::new(format!("thread-self/fdinfo/{}", file.as_raw_fd())).unwrap();
+// readdir reports the inode inside the original parent even if the entry has
+// been overmounted. Pin the opened object while comparing both identities.
+fn original_entry(parent: &File, name: &CStr, flags: libc::c_int) -> IoResult<File> {
+    let file = raw_open_at(parent, name, flags | libc::O_NOFOLLOW | libc::O_NONBLOCK)?;
+    let meta = file.metadata()?;
+    if meta.dev() != parent.metadata()?.dev() {
+        return Err(crossed_mount());
+    }
+    let list = raw_open_at(parent, c".", libc::O_DIRECTORY | libc::O_RDONLY)?;
+    let dir = unsafe { libc::fdopendir(list.as_raw_fd()) };
+    if dir.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    // fdopendir assumed ownership of list's descriptor on success.
+    let _ = list.into_raw_fd();
+    let found = loop {
+        let entry = unsafe { libc::readdir(dir) };
+        if entry.is_null() {
+            break false;
+        }
+        let entry = unsafe { &*entry };
+        if unsafe { CStr::from_ptr(entry.d_name.as_ptr()) } == name {
+            break entry.d_ino == meta.ino();
+        }
+    };
+    unsafe { libc::closedir(dir) };
+    if found {
+        Ok(file)
+    } else {
+        Err(crossed_mount())
+    }
+}
+
+fn thread_fdinfo(root: &View) -> IoResult<&File> {
+    if let Some(file) = root.fdinfo.get() {
+        return Ok(file);
+    }
+    let link = original_entry(root, c"thread-self", libc::O_PATH)?;
+    let mut text = [0u8; 64];
+    let len = unsafe {
+        libc::readlinkat(
+            link.as_raw_fd(),
+            c"".as_ptr(),
+            text.as_mut_ptr().cast(),
+            text.len(),
+        )
+    };
+    if len < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if len as usize >= text.len() {
+        return Err(crossed_mount());
+    }
+    let mut parts = text[..len as usize].split(|&b| b == b'/');
+    let (Some(pid), Some(b"task"), Some(tid), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(crossed_mount());
+    };
+    let dir = libc::O_PATH | libc::O_DIRECTORY;
+    let numeric = |bytes: &[u8]| {
+        if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+            return Err(crossed_mount());
+        }
+        Ok(CString::new(bytes).expect("decimal path"))
+    };
+    let process = original_entry(root, &numeric(pid)?, dir)?;
+    let tasks = original_entry(&process, c"task", dir)?;
+    let thread = original_entry(&tasks, &numeric(tid)?, dir)?;
+    let info = original_entry(&thread, c"fdinfo", dir)?;
+    Ok(root.fdinfo.get_or_init(|| info))
+}
+
+// Authenticate the fdinfo directory and the individual record before using it
+// as the mount-ID source on kernels without openat2.
+fn mount_id(root: &View, file: &File) -> IoResult<u64> {
+    let name = CString::new(file.as_raw_fd().to_string()).unwrap();
     let mut info = String::new();
-    raw_open_at(
-        root,
-        &name,
-        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
-    )?
-    .read_to_string(&mut info)?;
+    original_entry(thread_fdinfo(root)?, &name, libc::O_RDONLY)?.read_to_string(&mut info)?;
     info.lines()
         .find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok())
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EXDEV))
 }
 
 pub(crate) fn open_at(
-    root: &File,
+    root: &View,
     directory: &File,
     name: &CStr,
     flags: libc::c_int,
@@ -71,7 +157,8 @@ pub(crate) fn open_at(
         return Err(error);
     }
     let file = raw_open_at(directory, name, flags | libc::O_NONBLOCK)?;
-    if mount_id(root, directory)? != mount_id(root, &file)? {
+    let id = |f: &File| mount_id(root, f).map_err(|_| crossed_mount());
+    if id(directory)? != id(&file)? {
         return Err(std::io::Error::from_raw_os_error(libc::EXDEV));
     }
     Ok(file)
@@ -85,7 +172,7 @@ pub(crate) fn observation_error(err: std::io::Error) -> napi::Error {
     }
 }
 
-pub(crate) fn read_at(directory: &File, name: &CStr) -> IoResult<Vec<u8>> {
+pub(crate) fn read_at(directory: &View, name: &CStr) -> IoResult<Vec<u8>> {
     let mut bytes = Vec::new();
     open_at(
         directory,
@@ -114,13 +201,17 @@ pub(crate) fn check_filesystem(file: &File) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn root() -> Result<File> {
+pub(crate) fn root() -> Result<View> {
     let root = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_DIRECTORY)
         .open("/proc")
         .map_err(io)?;
     check_filesystem(&root)?;
+    let root = View {
+        root,
+        fdinfo: OnceCell::new(),
+    };
     // A mount in an ancestor PID namespace can have the same numeric self PID.
     // Its NStgid contains one number for each namespace down to the caller.
     let status = read_at(&root, c"thread-self/status").map_err(observation_error)?;

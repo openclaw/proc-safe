@@ -2,9 +2,9 @@ use super::{ProcessIdentity, identity};
 use crate::error::{failure, io};
 use crate::procfs;
 use napi::Result;
-use std::{ffi::CString, fs::File, os::fd::AsRawFd};
+use std::{ffi::CString, os::fd::AsRawFd};
 
-fn visibility_permissive(directory: &File) -> bool {
+fn visibility_permissive(directory: &procfs::View) -> bool {
     let name = CString::new(format!("thread-self/fdinfo/{}", directory.as_raw_fd())).unwrap();
     let Ok(mounts) = procfs::read_at(directory, c"thread-self/mountinfo") else {
         return false;
@@ -116,7 +116,7 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     read_from(&procfs::root()?, pid)
 }
 
-pub(crate) fn read_from(root: &File, pid: u32) -> Result<Option<ProcessIdentity>> {
+pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessIdentity>> {
     let before = boot_epoch_bounds()?;
     let name = CString::new(format!("{pid}/stat")).expect("numeric PID");
     let stat = match procfs::read_at(root, &name) {
