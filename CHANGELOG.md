@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `invalid-argument` for nonnumeric ancestry PIDs without invoking caller-provided conversion methods.
+
 - Reject unpaired surrogates in Windows job names, job spawn options and pinned process image expectations before native conversion can select a different object or value.
 
 - Preserve exact systemd peer addresses and D-Bus strings by rejecting unpaired UTF-16 surrogates before connecting or submitting a request.

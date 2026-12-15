@@ -15,6 +15,13 @@ for (const pid of [-1, 0, 1]) {
   assert.throws(() => readProcessAncestry(pid), error => error instanceof ProcSafeError
     && error.code === "invalid-argument" && error.details?.reason === "init-process");
 }
+let coercions = 0;
+const object = { [Symbol.toPrimitive]() { coercions++; throw new Error("unexpected PID conversion"); } };
+for (const pid of [Symbol("pid"), object, "1", 1n, null]) {
+  assert.throws(() => readProcessAncestry(pid), error => error instanceof ProcSafeError
+    && error.code === "invalid-argument" && error.details?.reason !== "init-process");
+}
+assert.equal(coercions, 0);
 assert.equal(nativeLoads, 0);
 if (isMainThread) {
   const worker = new Worker(new URL(import.meta.url));
