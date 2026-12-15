@@ -106,16 +106,8 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     let offset = (information.TokenAppContainer as usize)
         .checked_sub(bytes.as_ptr() as usize)
         .ok_or_else(|| failure("layout-mismatch", "AppContainer SID outside token buffer"))?;
-    if offset < size_of::<TOKEN_APPCONTAINER_INFORMATION>() || offset % 4 != 0 {
-        return Err(failure("layout-mismatch", "misplaced AppContainer SID"));
-    }
-    let header = bytes
-        .get(offset..offset.saturating_add(8))
-        .ok_or_else(|| failure("layout-mismatch", "truncated AppContainer SID"))?;
-    let sid_length = 8 + usize::from(header[1]) * 4;
-    if header[0] != 1
-        || header[1] > 15
-        || offset.saturating_add(sid_length) > bytes.len()
+    if crate::windows_sid::token_sid(bytes, offset, size_of::<TOKEN_APPCONTAINER_INFORMATION>())
+        .is_none()
         || unsafe { IsValidSid(information.TokenAppContainer) } == 0
     {
         return Err(failure("layout-mismatch", "invalid AppContainer SID"));

@@ -652,38 +652,35 @@ mod windows {
         if (length as usize) < size_of::<TOKEN_USER>() || length > 65536 {
             return Err(failure("layout-mismatch", "invalid token information size"));
         }
-        let mut bytes = vec![0u8; length as usize];
+        let capacity = length;
+        let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
         if unsafe {
             GetTokenInformation(
                 token.0,
                 TokenUser,
-                bytes.as_mut_ptr().cast(),
-                length,
+                storage.as_mut_ptr().cast(),
+                capacity,
                 &mut length,
             )
         } == 0
         {
             return Err(win_error("GetTokenInformation"));
         }
-        if (length as usize) < size_of::<TOKEN_USER>() || length as usize > bytes.len() {
+        if (length as usize) < size_of::<TOKEN_USER>() || length > capacity {
             return Err(failure("layout-mismatch", "invalid returned token size"));
         }
-        let user = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<TOKEN_USER>()) };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), length as usize) };
+        let user = unsafe { &*storage.as_ptr().cast::<TOKEN_USER>() };
         let offset = (user.User.Sid as usize)
             .checked_sub(bytes.as_ptr() as usize)
             .ok_or_else(|| failure("layout-mismatch", "token SID outside allocation"))?;
-        let header = bytes
-            .get(offset..offset.saturating_add(8))
-            .filter(|_| offset + 8 <= length as usize)
-            .ok_or_else(|| failure("layout-mismatch", "truncated token SID"))?;
-        let sid_length = 8 + usize::from(header[1]) * 4;
-        if header[1] > 15 || offset.saturating_add(sid_length) > length as usize {
-            return Err(failure("layout-mismatch", "invalid token SID length"));
-        }
+        let sid = crate::windows_sid::token_sid(bytes, offset, size_of::<TOKEN_USER>())
+            .ok_or_else(|| failure("layout-mismatch", "invalid token SID layout"))?;
         if unsafe { IsValidSid(user.User.Sid) } == 0 {
             return Err(failure("layout-mismatch", "invalid token SID"));
         }
-        Ok(bytes[offset..offset + sid_length].to_vec())
+        Ok(sid.to_vec())
     }
 
     fn observed<T>(result: Result<T>) -> Result<Option<T>> {

@@ -16,5 +16,7 @@ mod systemd;
 mod test_support;
 #[cfg(windows)]
 mod windows_job;
+#[cfg(any(windows, test))]
+mod windows_sid;
 #[cfg(windows)]
 mod windows_token;

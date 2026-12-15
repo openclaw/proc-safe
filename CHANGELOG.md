@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate the alignment and bounds of a Windows process-owner SID before using it in a census row.
+
 - Recognize all nonzero Windows AppContainer flags when querying the current process token.
 
 - Keep filesystem launcher failures at exit status 126 when stderr is full or its pipe reader has closed.
