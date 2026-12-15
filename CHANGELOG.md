@@ -4,7 +4,7 @@
 
 - Publish the validated systemd peer PID and UID together and close a newly acquired bus when credential inspection fails.
 
-- Check current FreeBSD process visibility when confirming absence, including after a running process changes its visibility policy.
+- Check current FreeBSD process visibility when confirming absence, including changes made while a reader is running and base-system MAC policies that conceal process IDs.
 
 - Capture the supplied Windows job name and breakaway process arguments once, so accessors cannot change them between validation and launch.
 

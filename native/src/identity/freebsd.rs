@@ -50,7 +50,7 @@ fn read_boot_time() -> Result<libc::timeval> {
     Ok(boot)
 }
 
-fn read_policy_value(name: &CStr) -> Option<i32> {
+fn read_policy_value(name: &CStr) -> std::io::Result<i32> {
     let mut value = 0i32;
     let mut length = size_of::<i32>();
     let result = unsafe {
@@ -62,7 +62,13 @@ fn read_policy_value(name: &CStr) -> Option<i32> {
             0,
         )
     };
-    (result == 0 && length == size_of::<i32>()).then_some(value)
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if length != size_of::<i32>() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidData));
+    }
+    Ok(value)
 }
 
 fn visibility_permissive() -> bool {
@@ -72,8 +78,20 @@ fn visibility_permissive() -> bool {
         c"security.bsd.see_jail_proc",
     ]
     .iter()
-    .all(|name| read_policy_value(name) == Some(1))
-        && read_policy_value(c"security.jail.jailed") == Some(0)
+    .all(|name| read_policy_value(name).ok() == Some(1))
+        && read_policy_value(c"security.jail.jailed").ok() == Some(0)
+        && [
+            c"security.mac.seeotheruids.enabled",
+            c"security.mac.biba.enabled",
+            c"security.mac.lomac.enabled",
+            c"security.mac.mls.enabled",
+            c"security.mac.partition.enabled",
+        ]
+        .iter()
+        .all(|name| match read_policy_value(name) {
+            Ok(value) => value == 0,
+            Err(error) => error.raw_os_error() == Some(libc::ENOENT),
+        })
 }
 
 fn missing(pid: u32) -> Result<Option<ProcessIdentity>> {

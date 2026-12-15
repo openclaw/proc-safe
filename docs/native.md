@@ -73,7 +73,7 @@ FreeBSD reads `kern.proc.pid` using libc's kinfo_proc layout, requiring 1088 byt
 layout version zero, and the requested PID. Exact boot timevals bracket the query;
 a changed bracket fails closed. `startTimeMicros` is the kernel epoch start time;
 `startTimeSinceBootMicros` subtracts that same bracketed boot timeval. `ki_stat`
-identifies zombies. Visibility denial can also return ESRCH. Current policy observations bracket a signal-zero probe before a missing record can yield absence. A restricted view yields `access-denied` with a `visibility-policy` reason. Policy
+identifies zombies. Visibility denial can also return ESRCH. Current policy observations bracket a signal-zero probe before a missing record can yield absence. Enabled base-system MAC policies that can hide processes also restrict the view. A restricted view yields `access-denied` with a `visibility-policy` reason. Policy
 read failures are restricted. See [identity and visibility](identity.md).
 
 FreeBSD CI uses 14.4. Its major-line pkg installation must pass runtime admission
@@ -87,6 +87,10 @@ synced into the VM; Cargo builds the addon under the FreeBSD kernel. The portabl
 native suite runs directly with Node, including the unreaped-zombie test and real
 Workers, followed by a root-only npm consumer install. ARM64 CPU execution uses
 QEMU emulation with a real FreeBSD kernel. No pnpm binary runs inside either VM.
+On a disposable FreeBSD host with `mac_seeotheruids` loaded and the standard BSD
+visibility controls permissive, run `node scripts/check-restricted-visibility.mjs --mac-seeotheruids`
+as root to exercise cross-user concealment on the main thread and in a Worker.
+The script restores the original policy setting on exit.
 
 Run `PROC_SAFE_NATIVE=require pnpm test` and `node scripts/runtime-proof.mjs` after building.
 `node scripts/p2-proof.mjs` exercises page-cache observations and test-only fixtures on

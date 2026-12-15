@@ -61,12 +61,21 @@ try {
     if (process.getuid() !== 0) {
       console.log(JSON.stringify({ proof: "restricted-visibility", platform: "freebsd", available: false, reason: "root required to set visibility policy" }));
     } else {
-      const name = "security.bsd.see_other_uids";
-      const original = execFileSync("sysctl", ["-n", name], { encoding: "utf8" }).trim();
+      const mac = process.argv.includes("--mac-seeotheruids");
+      const name = mac ? "security.mac.seeotheruids.enabled" : "security.bsd.see_other_uids";
+      const read = key => execFileSync("sysctl", ["-n", key], { encoding: "utf8" }).trim();
+      const original = read(name);
+      const restricted = mac ? "1" : "0";
       const args = [process.execPath, probe, String(process.pid)];
-      const initiallyPermissive = original === "1" && [
-        ["security.bsd.see_other_gids", "1"], ["security.bsd.see_jail_proc", "1"], ["security.jail.jailed", "0"],
-      ].every(([key, expected]) => execFileSync("sysctl", ["-n", key], { encoding: "utf8" }).trim() === expected);
+      const basePermissive = [
+        ["security.bsd.see_other_uids", "1"], ["security.bsd.see_other_gids", "1"],
+        ["security.bsd.see_jail_proc", "1"], ["security.jail.jailed", "0"],
+      ].every(([key, expected]) => read(key) === expected);
+      if (mac && !basePermissive) throw new Error("MAC proof requires permissive BSD visibility controls");
+      const initiallyPermissive = basePermissive && ["seeotheruids", "biba", "lomac", "mls", "partition"].every(policy => {
+        const value = execFileSync("sysctl", ["-in", `security.mac.${policy}.enabled`], { encoding: "utf8" }).trim();
+        return value === "" || value === "0";
+      });
       let child;
       let exit;
       try {
@@ -76,7 +85,7 @@ try {
           const [ready] = await Promise.race([once(child, "message"), exit]);
           if (ready !== "visible") throw new Error("initial FreeBSD process observation failed");
         }
-        execFileSync("sysctl", [`${name}=0`]);
+        execFileSync("sysctl", [`${name}=${restricted}`]);
         if (child) {
           child.send("restricted");
           const [code] = await exit;
