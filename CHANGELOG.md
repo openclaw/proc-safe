@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Report an incomplete Darwin command observation if a requested environment name appears beyond an ambiguous empty entry.
+- Report an incomplete Darwin command observation if a requested environment name appears beyond an ambiguous empty entry. Index requested names once when scanning the argument image.
 
 - Keep an enumerated Darwin process as an unknown census row when its fallback kernel record is inaccessible.
 

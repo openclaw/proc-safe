@@ -94,7 +94,7 @@ mod darwin_census;
 mod macos {
     use super::*;
     use crate::error::io;
-    use std::{ffi::c_void, mem::size_of};
+    use std::{collections::HashMap, ffi::c_void, mem::size_of};
 
     #[cfg(target_arch = "aarch64")]
     pub fn supported() -> Result<bool> {
@@ -217,11 +217,9 @@ mod macos {
         Ok(&tail[..length])
     }
 
-    fn selected_key<'a>(entry: &[u8], keys: &'a [String]) -> Option<(&'a String, usize)> {
+    fn selected_key<'a>(entry: &[u8], keys: &HashMap<&[u8], &'a str>) -> Option<(&'a str, usize)> {
         let separator = entry.iter().position(|&byte| byte == b'=')?;
-        let key = keys
-            .iter()
-            .find(|key| key.as_bytes() == &entry[..separator])?;
+        let key = keys.get(&entry[..separator]).copied()?;
         Some((key, separator + 1))
     }
 
@@ -254,6 +252,10 @@ mod macos {
         }
         let mut environment = Vec::new();
         if !keys.is_empty() {
+            let keys: HashMap<_, _> = keys
+                .iter()
+                .map(|key| (key.as_bytes(), key.as_str()))
+                .collect();
             while offset < bytes.len() && bytes[offset] != 0 {
                 let entry_offset = offset;
                 let entry = terminated(bytes, &mut offset)?;
@@ -268,9 +270,9 @@ mod macos {
                         "ambiguous Darwin environment boundary",
                     ));
                 }
-                if let Some((key, value_offset)) = selected_key(entry, keys) {
+                if let Some((key, value_offset)) = selected_key(entry, &keys) {
                     environment.push(EnvironmentEntry {
-                        key: key.clone(),
+                        key: key.to_owned(),
                         value: string(&entry[value_offset..])?,
                     });
                 }
@@ -282,7 +284,7 @@ mod macos {
             // appear as NUL. A later match cannot safely be returned or omitted.
             if bytes[offset..]
                 .split(|&byte| byte == 0)
-                .any(|entry| selected_key(entry, keys).is_some())
+                .any(|entry| selected_key(entry, &keys).is_some())
             {
                 return Err(failure(
                     "incomplete",
