@@ -111,7 +111,7 @@ is not authority to act on a PID. Accounting and enumeration do not wait for ext
 
 Job creation and spawn surface throwing option or environment reads as `operation-failed`
 with the original cause before acquiring the job or creating the child. A supplied spawn
-environment must be an object.
+environment supplies its own enumerable fields, including on callable objects.
 
 `spawn` uses an explicit executable and raw Windows command line; quoting and shell choice
 belong to the caller. It supplies atomic job admission and an inherited-handle allowlist.

@@ -109,7 +109,7 @@ export class WindowsJob implements Disposable {
     let environment: string[] | undefined;
     if (env !== undefined) {
       const entries = new Map<string, string>();
-      if (env === null || typeof env !== "object") throw new ProcSafeError("invalid-argument", "env must be an object");
+      if (env === null || (typeof env !== "object" && typeof env !== "function")) throw new ProcSafeError("invalid-argument", "env must be an object");
       for (const [name, value] of readInput("job environment", () => Object.entries(env))) {
         nativeText(name, "environment name");
         nativeText(value, "environment value", true);

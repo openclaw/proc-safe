@@ -222,7 +222,7 @@ test("a failing job spawn option or environment enumeration stops before native 
     expect(() => job.spawn(Object.defineProperty({ ...options }, key, { get: read }))).toThrow(expected);
     expect(read).toHaveBeenCalledTimes(1);
   }
-  for (const env of [{ get HOME() { return fail(); } }, new Proxy({}, { ownKeys: fail })]) {
+  for (const env of [{ get HOME() { return fail(); } }, new Proxy({}, { ownKeys: fail }), new Proxy(() => {}, { ownKeys: fail })]) {
     expect(() => job.spawn({ ...options, env })).toThrow(expected);
   }
   for (const env of [null, false, "ABC"]) {
@@ -230,6 +230,10 @@ test("a failing job spawn option or environment enumeration stops before native 
     expect(() => job.spawn({ ...options, env })).toThrow(expect.objectContaining({ code: "invalid-argument" }));
   }
   expect(spawnJobChild).not.toHaveBeenCalled();
+  const callable = Object.assign(() => {}, { PATH: "X" });
+  // @ts-expect-error JavaScript can use own enumerable fields on a callable environment.
+  job.spawn({ ...options, env: callable });
+  expect(spawnJobChild).toHaveBeenCalledWith("node.exe", "node.exe", undefined, ["PATH=X"], false);
 });
 
 test("Windows jobs spawn with the executable, command and handles selected during validation", () => {
