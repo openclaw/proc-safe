@@ -42,7 +42,8 @@ function binding() {
     throw new ProcSafeError("unsupported-platform", "Windows jobs require Windows x64 or arm64");
   }
   const native = getNativeBinding();
-  if (!native?.createWindowsJob || !native.openWindowsJob || !native.openPinnedProcess || !native.isCurrentProcessInJob) {
+  if (typeof native?.createWindowsJob !== "function" || typeof native.openWindowsJob !== "function"
+    || typeof native.openPinnedProcess !== "function" || typeof native.isCurrentProcessInJob !== "function") {
     throw new ProcSafeError("helper-unavailable", "native Windows jobs are unavailable");
   }
   return native as Required<Pick<typeof native, "createWindowsJob" | "openWindowsJob" | "openPinnedProcess" | "isCurrentProcessInJob">>;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Require callable native methods before reporting Linux reaper or Windows job support. Incomplete addons now report `helper-unavailable` when these operations are requested.
+
 - Validate the native status `probe` option before loading the addon. Reject non-boolean values and preserve the cause of a throwing getter.
 
 - Reject Windows package binaries whose import tables or DLL names have ambiguous address mappings.

@@ -22,7 +22,8 @@ export type ChildExit = {
 function binding() {
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
   const native = getNativeBinding();
-  if (!native?.becomeChildSubreaper || !native.isChildSubreaper || !native.inspectChildWaitState || !native.reapChild) {
+  if (typeof native?.becomeChildSubreaper !== "function" || typeof native.isChildSubreaper !== "function"
+    || typeof native.inspectChildWaitState !== "function" || typeof native.reapChild !== "function") {
     throw new ProcSafeError("helper-unavailable", "native child reaping is unavailable");
   }
   return native as Required<Pick<typeof native,
@@ -68,7 +69,7 @@ export function collectOwnedChildExit(target: number | "all-owned"): CollectedCh
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
   try {
     const native = getNativeBinding();
-    if (!native?.collectOwnedChildExit) throw new ProcSafeError("helper-unavailable", "native child exit collection is unavailable");
+    if (typeof native?.collectOwnedChildExit !== "function") throw new ProcSafeError("helper-unavailable", "native child exit collection is unavailable");
     const result = native.collectOwnedChildExit(target === "all-owned" ? undefined : target);
     return result.kind === "reaped"
       ? Object.freeze({ kind: "reaped", pid: result.pid }) : Object.freeze({ kind: result.kind });
