@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 function selectedNode() {
   return process.versions.bun
@@ -29,8 +29,9 @@ export function resolveNpmCli(node = selectedNode()) {
   }
   for (const candidate of candidates) {
     if (!candidate || basename(candidate) !== "npm-cli.js") continue;
-    const path = resolve(candidate);
     try {
+      // The archive reader resolves npm's bundled dependencies from this file.
+      const path = realpathSync.native(candidate);
       if (statSync(path).isFile()) return path;
     } catch {
       // An unavailable candidate does not preclude a bundled npm CLI.

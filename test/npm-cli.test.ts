@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
@@ -57,7 +57,41 @@ test("a directory named npm-cli.js falls through to the bundled CLI file", () =>
     const result = execFileSync("node", ["--input-type=module", "-e",
       `import { resolveNpmCli } from ${JSON.stringify(helper)}; console.log(resolveNpmCli(process.argv[1]));`,
       join(directory, "bin", "node")], { env: { ...process.env, npm_execpath: decoy }, encoding: "utf8" });
-    expect(result.trim()).toBe(bundled);
+    expect(result.trim()).toBe(realpathSync.native(bundled));
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test.skipIf(process.platform === "win32")("a missing component cannot select a different npm CLI", () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-npm-missing-"));
+  try {
+    writeFileSync(join(directory, "npm-cli.js"), "console.log('unrelated')");
+    const helper = new URL("../scripts/npm-cli.mjs", import.meta.url).href;
+    const result = execFileSync("node", ["--input-type=module", "-e",
+      `import { runNpm } from ${JSON.stringify(helper)}; process.stdout.write(runNpm(["--version"]));`], {
+      cwd: directory, env: { ...process.env, npm_execpath: "./missing/../npm-cli.js" }, encoding: "utf8",
+      timeout: 15_000,
+    });
+    expect(result.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("the archive reader finds bundled dependencies through a linked npm installation", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-linked-npm-"));
+  try {
+    const helper = new URL("../scripts/npm-cli.mjs", import.meta.url).href;
+    const npm = execFileSync("node", ["--input-type=module", "-e",
+      `import { resolveNpmCli } from ${JSON.stringify(helper)}; console.log(resolveNpmCli());`],
+    { encoding: "utf8", env: { ...process.env, npm_execpath: "" } }).trim();
+    const link = join(directory, "linked-bin");
+    symlinkSync(dirname(npm), link, process.platform === "win32" ? "junction" : "dir");
+    const artifact = await releaseArchive(directory, "linked-fixture", "1.0.0");
+    const inspector = new URL("../scripts/inspect-release-archive.mjs", import.meta.url).href;
+    const result = execFileSync("node", ["--input-type=module", "-e",
+      `import { inspectReleaseArchive } from ${JSON.stringify(inspector)}; console.log(JSON.stringify(await inspectReleaseArchive(...process.argv.slice(1))));`,
+      join(directory, artifact.filename), join(directory, "cache"), artifact.integrity], {
+      env: { ...process.env, npm_execpath: join(link, "npm-cli.js") }, encoding: "utf8", timeout: 15_000,
+    });
+    expect(JSON.parse(result)).toEqual({ name: artifact.name, version: artifact.version });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
