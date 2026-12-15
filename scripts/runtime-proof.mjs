@@ -58,6 +58,7 @@ try {
   await closed;
 }
 if (process.platform === "linux") {
+  await import("./linux-thread-id-proof.mjs");
   const dir = mkdtempSync(join(tmpdir(), "proc-safe-name-"));
   let raw;
   try {

@@ -157,26 +157,9 @@ pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
     // An open proc PID directory never retargets a reused PID. All process facts
     // below are read relative to this one descriptor, not reconstructed paths.
     let root = procfs::root()?;
-    let name = std::ffi::CString::new(pid.to_string()).expect("numeric PID");
-    let directory = match procfs::open_at(
-        &root,
-        &root,
-        &name,
-        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-    ) {
-        Ok(file) => file,
-        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {
-            return match crate::identity::linux::read_from(&root, pid)? {
-                None => Ok(None),
-                Some(_) => Err(failure(
-                    "incomplete",
-                    "live process has no readable procfs directory",
-                )),
-            };
-        }
-        Err(error) => return Err(procfs::observation_error(error)),
+    let Some(directory) = crate::identity::linux::process_directory(&root, pid)? else {
+        return Ok(None);
     };
-    procfs::check_filesystem(&directory)?;
     match observe(&root, &directory, pid, keys) {
         Ok(command) => Ok(Some(command)),
         Err(error) => {

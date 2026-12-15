@@ -209,19 +209,13 @@ pub(crate) fn observation_error(err: std::io::Error) -> napi::Error {
     }
 }
 
-pub(crate) fn read_at(directory: &View, name: &CStr) -> IoResult<Vec<u8>> {
+pub(crate) fn read_entry(root: &View, directory: &File, name: &CStr) -> IoResult<Vec<u8>> {
     let mut bytes = Vec::new();
-    open_at(
-        directory,
-        directory,
-        name,
-        libc::O_RDONLY | libc::O_NOFOLLOW,
-    )?
-    .read_to_end(&mut bytes)?;
+    open_at(root, directory, name, libc::O_RDONLY | libc::O_NOFOLLOW)?.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
-fn status_value<'a>(status: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+pub(crate) fn status_value<'a>(status: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
     status
         .split(|&c| c == b'\n')
         .find_map(|line| line.strip_prefix(key).map(<[u8]>::trim_ascii))
@@ -251,7 +245,7 @@ pub(crate) fn root() -> Result<View> {
     };
     // A mount in an ancestor PID namespace can have the same numeric self PID.
     // Its NStgid contains one number for each namespace down to the caller.
-    let status = read_at(&root, c"thread-self/status").map_err(observation_error)?;
+    let status = read_entry(&root, &root, c"thread-self/status").map_err(observation_error)?;
     let own = std::process::id().to_string();
     if status_value(&status, b"Tgid:") == Some(own.as_bytes()) {
         match status_value(&status, b"NStgid:") {

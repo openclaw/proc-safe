@@ -25,7 +25,7 @@ function platformSupported(): boolean {
     && ["x64", "arm64"].includes(process.arch);
 }
 
-/** null means no kernel object exists; retained exited objects still have an identity. */
+/** null means no process has this PID; retained exited processes still have an identity. */
 export function readProcessIdentity(pid: number): ProcessIdentity | null {
   validatePid(pid);
   if (!platformSupported()) throw new ProcSafeError("unsupported-platform", "process identity is unsupported on this platform");

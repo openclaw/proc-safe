@@ -46,6 +46,8 @@ restricted too. Restart a FreeBSD process after changing its visibility policy.
 Linux identity and command reads require a procfs mount in the caller's PID namespace. An inherited view from an ancestor namespace throws `incomplete`, even when the numeric PID exists in both. A successful observation can still describe an exited kernel object;
 compare `startTimeSinceBootMicros` when present, otherwise `startTimeMicros`.
 
+A Linux task ID that belongs to a non-leader thread returns `null` from identity, ancestry and command queries. The kernel identifies its thread-group leader separately.
+
 On Linux, a zombie thread-group leader can have surviving threads. `exited` becomes true for a retained zombie once its thread count reaches one.
 
 On Linux, `startTimeMicros` is an estimate in the **current** wall-clock frame,

@@ -2,14 +2,14 @@ use super::{ProcessIdentity, identity};
 use crate::error::{failure, io};
 use crate::procfs;
 use napi::Result;
-use std::{ffi::CString, os::fd::AsRawFd};
+use std::{ffi::CString, fs::File, os::fd::AsRawFd};
 
 fn visibility_permissive(directory: &procfs::View) -> bool {
     let name = CString::new(format!("thread-self/fdinfo/{}", directory.as_raw_fd())).unwrap();
-    let Ok(mounts) = procfs::read_at(directory, c"thread-self/mountinfo") else {
+    let Ok(mounts) = procfs::read_entry(directory, directory, c"thread-self/mountinfo") else {
         return false;
     };
-    let Ok(fdinfo) = procfs::read_at(directory, &name) else {
+    let Ok(fdinfo) = procfs::read_entry(directory, directory, &name) else {
         return false;
     };
     let Some(id) = fdinfo
@@ -116,11 +116,13 @@ pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
     read_from(&procfs::root()?, pid)
 }
 
-pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessIdentity>> {
-    let before = boot_epoch_bounds()?;
-    let name = CString::new(format!("{pid}/stat")).expect("numeric PID");
-    let stat = match procfs::read_at(root, &name) {
-        Ok(stat) => stat,
+fn process_entry<T>(
+    root: &procfs::View,
+    pid: u32,
+    result: std::io::Result<T>,
+) -> Result<Option<T>> {
+    match result {
+        Ok(entry) => Ok(Some(entry)),
         Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => {
             if pid != std::process::id() && !visibility_permissive(root) {
                 return Err(super::visibility::denied());
@@ -133,12 +135,51 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
                 }
                 return Err(io(probe));
             }
-            return Err(failure(
+            Err(failure(
                 "incomplete",
                 "live process has no readable procfs identity",
-            ));
+            ))
         }
-        Err(error) => return Err(procfs::observation_error(error)),
+        Err(error) => Err(procfs::observation_error(error)),
+    }
+}
+
+// A numeric procfs directory can name an individual thread. Check its status
+// through the same retained descriptor used to read the process facts.
+pub(crate) fn process_directory(root: &procfs::View, pid: u32) -> Result<Option<File>> {
+    let name = CString::new(pid.to_string()).expect("numeric PID");
+    let opened = procfs::open_at(
+        root,
+        root,
+        &name,
+        libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+    );
+    let Some(directory) = process_entry(root, pid, opened)? else {
+        return Ok(None);
+    };
+    let read = procfs::read_entry(root, &directory, c"status");
+    let Some(status) = process_entry(root, pid, read)? else {
+        return Ok(None);
+    };
+    if procfs::status_value(&status, b"Pid:") != Some(name.as_bytes()) {
+        return Err(failure("layout-mismatch", "procfs task ID does not match"));
+    }
+    let tgid = procfs::status_value(&status, b"Tgid:")
+        .and_then(|value| std::str::from_utf8(value).ok())
+        .and_then(|value| value.parse::<i32>().ok())
+        .filter(|&value| value > 0)
+        .ok_or_else(|| failure("layout-mismatch", "invalid procfs thread-group ID"))?;
+    Ok((tgid as u32 == pid).then_some(directory))
+}
+
+pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessIdentity>> {
+    let Some(directory) = process_directory(root, pid)? else {
+        return Ok(None);
+    };
+    let before = boot_epoch_bounds()?;
+    let read = procfs::read_entry(root, &directory, c"stat");
+    let Some(stat) = process_entry(root, pid, read)? else {
+        return Ok(None);
     };
     let after = boot_epoch_bounds()?;
     let prefix = format!("{pid} (");
