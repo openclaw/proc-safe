@@ -302,6 +302,31 @@ mod macos {
     }
 }
 
+// A 64-bit observer can address memory above a WOW64 target's pointer domain.
+// For a narrow pointer the last byte at 0xffff_ffff is still in range.
+#[cfg(any(windows, test))]
+fn foreign_bytes_remaining(address: usize, narrow: bool) -> usize {
+    if narrow {
+        usize::try_from((1u64 << 32).saturating_sub(address as u64)).unwrap_or(usize::MAX)
+    } else {
+        usize::MAX - address
+    }
+}
+
+#[test]
+fn wow64_ranges_can_end_at_but_never_cross_four_gib() {
+    for size in [2, 4, 20, 76, 4096] {
+        let start = u32::MAX as usize - (size - 1);
+        assert_eq!(foreign_bytes_remaining(start, true), size);
+        assert_eq!(foreign_bytes_remaining(start + 1, true), size - 1);
+    }
+    if let Ok(boundary) = usize::try_from(1u64 << 32) {
+        assert_eq!(foreign_bytes_remaining(boundary, true), 0);
+        assert_eq!(foreign_bytes_remaining(boundary + 2, true), 0);
+        assert!(foreign_bytes_remaining(boundary, false) > 4096);
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use super::*;
@@ -394,11 +419,11 @@ mod windows {
         Ok(())
     }
 
-    fn memory(handle: HANDLE, address: usize, length: usize) -> Result<Vec<u8>> {
+    fn memory(handle: HANDLE, address: usize, length: usize, narrow: bool) -> Result<Vec<u8>> {
         if address == 0
             || length == 0
             || length > ENV_LIMIT
-            || address.checked_add(length).is_none()
+            || length > foreign_bytes_remaining(address, narrow)
         {
             return Err(failure("layout-mismatch", "invalid foreign memory range"));
         }
@@ -479,7 +504,7 @@ mod windows {
             normalized,
             narrow,
         )?;
-        let value = wide(&memory(handle, address, length)?)?;
+        let value = wide(&memory(handle, address, length, narrow)?)?;
         if value.contains('\0') {
             return Err(failure(
                 "layout-mismatch",
@@ -493,10 +518,18 @@ mod windows {
         handle: HANDLE,
         address: usize,
         keys: &[String],
+        narrow: bool,
     ) -> Result<Vec<EnvironmentEntry>> {
         let mut bytes = Vec::new();
         let mut cursor = address;
         loop {
+            let remaining = foreign_bytes_remaining(cursor, narrow);
+            if narrow && remaining == 0 {
+                return Err(failure(
+                    "incomplete",
+                    "environment has no terminator in range",
+                ));
+            }
             let mut region: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
             if unsafe {
                 VirtualQueryEx(
@@ -520,12 +553,15 @@ mod windows {
             {
                 return Err(failure("incomplete", "unreadable environment region"));
             }
-            let length = (end - cursor).min(4096).min(ENV_LIMIT - bytes.len());
+            let length = (end - cursor)
+                .min(4096)
+                .min(ENV_LIMIT - bytes.len())
+                .min(remaining);
             if length == 0 || !length.is_multiple_of(2) {
                 return Err(failure("incomplete", "environment exceeds bounded read"));
             }
             let start = bytes.len().saturating_sub(2);
-            bytes.extend(memory(handle, cursor, length)?);
+            bytes.extend(memory(handle, cursor, length, narrow)?);
             if let Some(offset) = (start..bytes.len().saturating_sub(3))
                 .step_by(2)
                 .find(|&offset| bytes[offset..offset + 4] == [0, 0, 0, 0])
@@ -824,14 +860,14 @@ mod windows {
         } else {
             pointer(&basic, 8, false)
         };
-        let peb_bytes = memory(handle, peb, if narrow { 20 } else { 40 })?;
+        let peb_bytes = memory(handle, peb, if narrow { 20 } else { 40 }, narrow)?;
         let address = location(
             pointer(&peb_bytes, if narrow { 16 } else { 32 }, narrow),
             0,
             true,
             narrow,
         )?;
-        let header = memory(handle, address, if narrow { 76 } else { 136 })?;
+        let header = memory(handle, address, if narrow { 76 } else { 136 }, narrow)?;
         let maximum = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let length = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
         if length < header.len() || length > maximum || maximum > ENV_LIMIT {
@@ -876,7 +912,12 @@ mod windows {
             Vec::new()
         } else {
             let value = pointer(&header, if narrow { 72 } else { 128 }, narrow);
-            environment(handle, location(value, address, true, narrow)?, keys)?
+            environment(
+                handle,
+                location(value, address, true, narrow)?,
+                keys,
+                narrow,
+            )?
         };
         Ok(ProcessCommand {
             executable,

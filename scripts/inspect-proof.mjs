@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { readProcessCommand, listProcesses, isSupported } from "../dist/inspect.js";
@@ -231,6 +232,33 @@ function observeLinuxFailure(pid, mode) {
   return "verified";
 }
 
+function observeWow64Range(pid) {
+  assert.throws(() => readProcessCommand(pid), error =>
+    error.code === "layout-mismatch" && /foreign memory range/.test(error.message));
+  return "verified";
+}
+
+async function wow64RangeProof(executable) {
+  const child = spawn(executable, ["--wow64-command-range"], { stdio: ["pipe", "pipe", "inherit"] });
+  const closed = new Promise(resolve => child.once("close", (code, signal) => resolve([code, signal])));
+  await once(child, "spawn");
+  try {
+    const lines = createInterface({ input: child.stdout });
+    const { value } = await lines[Symbol.asyncIterator]().next();
+    assert.equal(value, String(child.pid));
+    const pid = child.pid;
+    observeWow64Range(pid);
+    const worker = new Worker(new URL(import.meta.url), { workerData: { pid, wow64Range: true } });
+    let result;
+    worker.once("message", value => { result = value; });
+    assert.deepEqual(await once(worker, "exit"), [0]);
+    assert.equal(result, "verified");
+  } finally {
+    child.stdin.end();
+    assert.deepEqual(await closed, [0, null]);
+  }
+}
+
 async function linuxFailureProof(mode) {
   const fixture = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture`, import.meta.url));
   const child = spawn(fixture, [mode], { stdio: ["pipe", "pipe", "inherit"] });
@@ -293,6 +321,7 @@ export async function proveInspection() {
     if (process.platform === "win32") {
       const executable = fileURLToPath(new URL("../target/inspect-child-x86.exe", import.meta.url));
       await childProof(executable, [], args, cwd);
+      await wow64RangeProof(executable);
     }
   } finally { rmSync(cwd, { recursive: true, force: true }); }
   return { platform: process.platform, arch: process.arch, passed: process.platform === "darwin" ? 7 : process.platform === "linux" ? 13 : 5,
@@ -301,6 +330,7 @@ export async function proveInspection() {
 
 if (!isMainThread) {
   if (workerData.linuxFailure) parentPort.postMessage(observeLinuxFailure(workerData.pid, workerData.linuxFailure));
+  else if (workerData.wow64Range) parentPort.postMessage(observeWow64Range(workerData.pid));
   else if (workerData.censusOptions) { proveCensusOptions(); parentPort.postMessage("verified"); }
   else if (workerData.largeArguments) { observeLargeArguments(workerData.pid); parentPort.postMessage("verified"); }
   else if (workerData.suspended) parentPort.postMessage(observeSuspended(workerData.pid));

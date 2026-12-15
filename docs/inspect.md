@@ -56,7 +56,7 @@ query translation status; a denied query throws `access-denied` rather than gues
 
 Windows retains a process handle while reading the image path and PEB process parameters.
 It validates information lengths, PID, string lengths, pointer arithmetic, and both native
-64-bit and WOW64 32-bit layouts. `executable` is the kernel-reported image path. `commandLine`
+64-bit and WOW64 32-bit layouts. Each WOW64 read stays within its 32-bit address space, including the final environment chunk. `executable` is the kernel-reported image path. `commandLine`
 is the raw UTF-16 command line and `argv` uses Windows `CommandLineToArgvW` parsing rules.
 `cwd` is Windows-only. Requested environment entries are scanned through readable memory
 regions with a 1 MiB bound; exceeding the bound throws `incomplete`. An omitted environment
