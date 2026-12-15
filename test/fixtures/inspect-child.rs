@@ -214,7 +214,10 @@ fn suspended(args: &[String], empty_env: bool) {
             if waited == pid {
                 break;
             }
-            assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::Interrupted);
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::Interrupted
+            );
         }
     }
     released.unwrap();
