@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { assertLinuxTickBirth } from "../scripts/identity-proof-assertions.mjs";
+import { proveLinuxEpoch } from "../scripts/linux-epoch-proof.mjs";
 
 test.each([
   [576460752305n, 100, 5764607523050000],
@@ -10,4 +14,16 @@ test.each([
   const roundedEarly = Math.floor(Number(ticks) * 1_000_000 / hz);
   expect(roundedEarly).not.toBe(micros);
   expect(() => assertLinuxTickBirth({ ...identity, startTimeSinceBootMicros: roundedEarly }, ticks, hz)).toThrow();
+});
+
+test.runIf(process.platform === "linux")("joins a silent clock probe and reports acquisition failure", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-clock-test-"));
+  const executable = join(directory, "probe");
+  try {
+    await expect(proveLinuxEpoch(executable)).rejects.toMatchObject({ code: "ENOENT" });
+    writeFileSync(executable, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    await expect(proveLinuxEpoch(executable)).rejects.toThrow("without reporting readiness");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

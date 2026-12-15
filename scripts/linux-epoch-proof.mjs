@@ -5,14 +5,22 @@ import { readFileSync } from "node:fs";
 import { readProcessIdentity } from "../dist/identity.js";
 import { assertLinuxTickBirth } from "./identity-proof-assertions.mjs";
 
+async function waitForClockProbe(output) {
+  for await (const chunk of output.iterator({ destroyOnReturn: false })) {
+    if (chunk.length) return;
+  }
+  assert.fail("clock probe exited without reporting readiness");
+}
+
 export async function proveLinuxEpoch(executable) {
   const observations = [];
   for (let sample = 0; sample < 32; sample++) {
     const earliest = Date.now() * 1000;
     const child = spawn(executable, ["hold"], { stdio: ["ignore", "pipe", "inherit"] });
-    const closed = once(child, "close");
+    const closed = new Promise(resolve => child.once("close", resolve));
     try {
-      await once(child.stdout, "data");
+      await once(child, "spawn");
+      await waitForClockProbe(child.stdout);
       const latest = Date.now() * 1000;
       const identity = readProcessIdentity(child.pid);
       const clocks = JSON.parse(execFileSync(executable, { encoding: "utf8" }));
