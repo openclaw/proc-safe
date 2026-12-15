@@ -523,7 +523,8 @@ export async function verifyPublishedPackage(
 ) {
   let missingHandled = false;
   let lastError;
-  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+  let attempts = retryDelaysMs.length + 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       return await verifyPublishedPackageOnce(artifact, { fetchImpl, log, timeoutMs, verifyBundle });
     } catch (error) {
@@ -532,11 +533,16 @@ export async function verifyPublishedPackage(
       if (error.code === "version-missing" && !missingHandled && onVersionMissing) {
         missingHandled = true;
         await onVersionMissing();
+        if (attempt + 1 === attempts) {
+          // The registry has not been checked since the publication attempt.
+          attempts++;
+          continue;
+        }
       }
-      if (attempt === retryDelaysMs.length) break;
+      if (attempt + 1 === attempts) break;
       const delayMs = retryDelaysMs[attempt];
       log(
-        `registry verification attempt ${attempt + 1}/${retryDelaysMs.length + 1} has not confirmed ${
+        `registry verification attempt ${attempt + 1}/${attempts} has not confirmed ${
           artifact.name
         }@${artifact.version} (${error.message}); retrying in ${delayMs / 1_000}s`,
       );
@@ -544,7 +550,7 @@ export async function verifyPublishedPackage(
     }
   }
   throw new Error(
-    `registry verification exhausted ${retryDelaysMs.length + 1} attempts for ${artifact.name}@${
+    `registry verification exhausted ${attempts} attempts for ${artifact.name}@${
       artifact.version
     }: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
     { cause: lastError },

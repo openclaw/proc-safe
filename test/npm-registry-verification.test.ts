@@ -65,6 +65,41 @@ describe("npm registry verification", () => {
     );
   });
 
+  it("confirms a version first published on the last lookup", async () => {
+    const artifact = testArtifact();
+    const fixture = registryFixture(artifact);
+    let available = false;
+    let lookups = 0;
+    const onVersionMissing = vi.fn(() => { available = true; });
+    const wait = vi.fn(async () => undefined);
+    const proof = await verifyPublishedPackage(artifact, {
+      fetchImpl: (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === registryVersionUrl(artifact.name, artifact.version)) {
+          lookups++;
+          if (!available) return Promise.resolve(new Response(null, { status: lookups === 1 ? 503 : 404 }));
+        }
+        return fixture.fetchImpl(input, init);
+      },
+      onVersionMissing, wait, retryDelaysMs: [0], verifyBundle: fixture.verifyBundle,
+    });
+    expect(proof.integrity).toBe(artifact.integrity);
+    expect(lookups).toBe(3);
+    expect(onVersionMissing).toHaveBeenCalledOnce();
+    expect(wait).toHaveBeenCalledExactlyOnceWith(0);
+    expect(fixture.verifyBundle).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the reason from a failed final confirmation", async () => {
+    const artifact = testArtifact();
+    const onVersionMissing = vi.fn();
+    const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(verifyPublishedPackage(artifact, { fetchImpl, onVersionMissing, retryDelaysMs: [] }))
+      .rejects.toThrow(/exhausted 2 attempts.*503/);
+    expect(onVersionMissing).toHaveBeenCalledOnce();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("fails fatally and without retry when canonical tarball bytes are corrupt", async () => {
     const artifact = testArtifact();
     const fixture = registryFixture(artifact, {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Verify a newly published package when its version first appears missing on the final scheduled registry lookup.
+
 - Document the stable write permission required for Linux page-cache residency samples to distinguish cold pages under permission changes.
 
 - Preserve exit status 126 after a Linux filesystem launch fails with a full stderr pipe or socket, even when the caller waits for exit before reading diagnostics.
