@@ -19,6 +19,30 @@ async function observe(url, probe) {
     const { readProcessIdentity } = await import(new URL("./identity.js", url));
     assert.throws(() => readProcessIdentity(process.pid), { code: "helper-unavailable" });
   }
+  const environment = process.env;
+  let modeReads = 0;
+  let firstMode = "off";
+  process.env = new Proxy(environment, {
+    get(target, key) {
+      if (key === "PROC_SAFE_NATIVE") return ++modeReads === 1 ? firstMode : undefined;
+      return Reflect.get(target, key);
+    },
+  });
+  try {
+    const snapshot = await getProcSafeNativeStatus({ probe: true });
+    assert.equal(snapshot.mode, "off");
+    assert.equal(snapshot.modeSource, "PROC_SAFE_NATIVE");
+    assert.equal(snapshot.reason, "disabled");
+    assert.equal(modeReads, 1);
+    if (after.reason === "loaded") {
+      modeReads = 0;
+      firstMode = "auto";
+      assert.equal((await getProcSafeNativeStatus({ probe: true })).reason, "loaded");
+      assert.equal(modeReads, 1);
+    }
+  } finally {
+    process.env = environment;
+  }
   return { before, after };
 }
 

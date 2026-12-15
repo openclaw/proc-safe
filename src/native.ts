@@ -15,11 +15,12 @@ let selectedTarget: string | undefined;
 let targetDescription: string | undefined;
 
 export function getNativeModeSetting(): { mode: ProcSafeNativeMode; source: "PROC_SAFE_NATIVE" | "default" } {
-  const mode = process.env.PROC_SAFE_NATIVE ?? "auto";
+  const setting = process.env.PROC_SAFE_NATIVE;
+  const mode = setting ?? "auto";
   if (mode !== "auto" && mode !== "off" && mode !== "require") {
     throw new ProcSafeError("invalid-argument", "PROC_SAFE_NATIVE must be auto, off, or require");
   }
-  return { mode, source: process.env.PROC_SAFE_NATIVE === undefined ? "default" : "PROC_SAFE_NATIVE" };
+  return { mode, source: setting === undefined ? "default" : "PROC_SAFE_NATIVE" };
 }
 
 function classifyLoadFailure(error: unknown, packageName: string): typeof loadOutcome {
@@ -42,13 +43,13 @@ function classifyLoadFailure(error: unknown, packageName: string): typeof loadOu
 }
 
 /** Read cached diagnostics without loading native code. */
-export function getNativeDiagnostic() {
+export function getNativeDiagnostic(mode = getNativeModeSetting().mode) {
   const selected = target();
   const packageName = selected === undefined ? undefined : `@openclaw/proc-safe-${selected}`;
   const manifest = require("../package.json") as { optionalDependencies: Record<string, string> };
   return {
     ...loadOutcome,
-    ...(getNativeModeSetting().mode === "off" ? { reason: "disabled" as const } : {}),
+    ...(mode === "off" ? { reason: "disabled" as const } : {}),
     target: targetDescription!,
     packageName,
     packageVersion: packageName === undefined ? undefined : manifest.optionalDependencies[packageName],
@@ -66,8 +67,7 @@ function target(): string | undefined {
   return selectedTarget;
 }
 
-export function getNativeBinding(): NativeBinding | undefined {
-  const { mode } = getNativeModeSetting();
+export function getNativeBinding(mode = getNativeModeSetting().mode): NativeBinding | undefined {
   if (mode === "off") return undefined;
   if (!attempted) {
     attempted = true;

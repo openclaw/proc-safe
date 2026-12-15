@@ -35,12 +35,13 @@ function nativeGuidance(reason: ProcSafeNativeStatusReason): string | undefined 
 }
 
 export function readProcSafeNativeStatus(options?: { probe?: boolean }): ProcSafeNativeStatus {
+  const probe = options?.probe;
   const { mode, source: modeSource } = getNativeModeSetting();
-  if (options?.probe && mode !== "off") {
-    try { getNativeBinding(); }
+  if (probe && mode !== "off") {
+    try { getNativeBinding(mode); }
     catch { /* Required-mode load failures are cached and reported below. */ }
   }
-  const diagnostic = getNativeDiagnostic();
+  const diagnostic = getNativeDiagnostic(mode);
   const guidance = nativeGuidance(diagnostic.reason);
   return {
     mode,

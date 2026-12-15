@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read the native mode once per status query so its reported source, probe decision and disabled status agree.
+
 - Report `incomplete` when Darwin cannot observe a coalition for a PID that still exists, including an unreaped zombie.
 
 - Report `invalid-argument` for nonnumeric ancestry PIDs without invoking caller-provided conversion methods.
