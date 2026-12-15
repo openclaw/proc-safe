@@ -78,6 +78,32 @@ mod windows {
         output
     }
 
+    fn startup_handles(startup: &STARTUPINFOW) -> Vec<HANDLE> {
+        let mut handles = Vec::new();
+        // Without this flag the fields can hold a hotkey or a monitor.
+        if startup.dwFlags & STARTF_USESTDHANDLES != 0 {
+            for handle in [startup.hStdInput, startup.hStdOutput, startup.hStdError] {
+                if valid(handle) && !handles.contains(&handle) {
+                    handles.push(handle);
+                }
+            }
+        }
+        handles
+    }
+
+    #[test]
+    fn only_flagged_standard_handles_enter_the_allowlist() {
+        let mut startup: STARTUPINFOW = unsafe { zeroed() };
+        startup.hStdInput = 0x1234usize as HANDLE;
+        startup.hStdOutput = 0x1234usize as HANDLE;
+        startup.hStdError = INVALID_HANDLE_VALUE;
+        assert!(startup_handles(&startup).is_empty());
+        startup.dwFlags = STARTF_USEHOTKEY;
+        assert!(startup_handles(&startup).is_empty());
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        assert_eq!(startup_handles(&startup), [startup.hStdInput]);
+    }
+
     pub fn run() -> io::Result<u32> {
         let mut args = std::env::args_os().skip(1);
         let mode = args
@@ -105,17 +131,8 @@ mod windows {
         unsafe {
             GetStartupInfoW(&mut inherited_startup);
         }
-        let mut handles = Vec::new();
+        let mut handles = startup_handles(&inherited_startup);
         let mut descriptors = Vec::new();
-        for handle in [
-            inherited_startup.hStdInput,
-            inherited_startup.hStdOutput,
-            inherited_startup.hStdError,
-        ] {
-            if valid(handle) && !handles.contains(&handle) {
-                handles.push(handle);
-            }
-        }
         // libuv's public stdio contract is encoded in the child's CRT startup table:
         // u32 count, count flag bytes, then count unaligned HANDLE values. Preserve
         // the exact table so fd 3+ (including NODE_CHANNEL_FD) keep their identities.
