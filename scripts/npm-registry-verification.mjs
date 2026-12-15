@@ -23,8 +23,8 @@ const NPM_PROVENANCE_WORKFLOW_PATH = ".github/workflows/release.yml";
 const NPM_PROVENANCE_CERTIFICATE_ISSUER = "https://token.actions.githubusercontent.com";
 const NPM_PROVENANCE_BUILDER_ID = "https://github.com/actions/runner/github-hosted";
 const REGISTRY_REQUEST_TIMEOUT_MS = 30_000;
-const REGISTRY_JSON_MAX_BYTES = 4 * 1024 * 1024;
-const REGISTRY_TARBALL_MAX_BYTES = 128 * 1024 * 1024;
+export const REGISTRY_JSON_MAX_BYTES = 4 * 1024 * 1024;
+export const REGISTRY_TARBALL_MAX_BYTES = 128 * 1024 * 1024;
 const PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
 const PACKAGE_VERSION_PATTERN =
   /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readManifestText } from "./release-input.mjs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nativeTargets } from "./native-targets.mjs";
@@ -10,7 +10,7 @@ export async function publishReleasePackages({
   publish = publishOrVerify,
 } = {}) {
   const directory = resolve(artifactsDir);
-  const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  const manifest = JSON.parse(readManifestText(join(directory, "manifest.json")));
   if (!Array.isArray(manifest) || manifest.length < 2) {
     throw new Error("release manifest must contain platform packages and the root package");
   }

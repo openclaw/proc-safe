@@ -1,11 +1,12 @@
 import * as archive from "../scripts/inspect-release-archive.mjs";
 import { releaseArchive } from "./fixtures/release-archive.js";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { gzipSync } from "node:zlib";
 import { resolveNpmCli } from "../scripts/npm-cli.mjs";
 import { sha512Integrity } from "../scripts/npm-registry-verification.mjs";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +49,7 @@ afterEach(async () => {
 describe("publish-or-verify", () => {
   it("rejects artifact bytes that differ from the validated manifest", async () => {
     const artifact = await releaseArtifact();
-    await writeFile(join(artifact.directory, artifact.filename), "repacked bytes");
+    await writeFile(join(artifact.directory, artifact.filename), Buffer.alloc(artifact.size));
 
     await expect(loadReleaseArtifact("@openclaw/proc-safe", artifact.directory)).rejects.toThrow(
       "artifact bytes do not match release manifest",
@@ -65,6 +66,33 @@ describe("publish-or-verify", () => {
     await expect(loadReleaseArtifact("@openclaw/proc-safe", escaped.directory)).rejects.toThrow(
       "release artifact escapes artifacts directory",
     );
+  });
+
+  it("rejects oversized local inputs before archive inspection", async () => {
+    const artifact = await releaseArtifact();
+    const path = join(artifact.directory, artifact.filename);
+    await truncate(path, 128 * 1024 * 1024 + 1);
+    await expect(loadReleaseArtifact(artifact.name, artifact.directory)).rejects.toThrow("exceeds size limit");
+    await truncate(join(artifact.directory, "manifest.json"), 4 * 1024 * 1024 + 1);
+    await expect(loadReleaseArtifact(artifact.name, artifact.directory)).rejects.toThrow("exceeds size limit");
+  });
+
+  it.skipIf(process.platform === "win32")("rejects a FIFO archive or manifest without waiting for a writer", async () => {
+    const artifact = await releaseArtifact();
+    const module = new URL("../scripts/publish-or-verify.mjs", import.meta.url).href;
+    const probe = `import {loadReleaseArtifact} from ${JSON.stringify(module)};
+      try { await loadReleaseArtifact(process.argv[1], process.argv[2]); process.exitCode = 1; }
+      catch (error) { console.log(error.message); }`;
+    for (const filename of [artifact.filename, "manifest.json"]) {
+      const path = join(artifact.directory, filename);
+      await rm(path);
+      execFileSync("mkfifo", [path]);
+      const result = spawnSync("node", ["--input-type=module", "-e", probe, artifact.name, artifact.directory],
+        { encoding: "utf8", timeout: 5_000, killSignal: "SIGKILL" });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("must be a regular file");
+    }
   });
 
   it("rejects a mismatched embedded version before registry verification", async () => {
