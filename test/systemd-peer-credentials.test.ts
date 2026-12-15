@@ -82,6 +82,34 @@ test("caller exceptions while reading the systemd target or arguments cannot cla
   } finally { await bus.close(); }
 });
 
+test.each(["resolve", "reject", "throw"] as const)("reentrant disposal shares native close settlement (%s)", async mode => {
+  const failure = new Error("operation-failed: close");
+  let release!: () => void, refuse!: (cause: unknown) => void;
+  const nativeClosed = new Promise<void>((resolve, reject) => { release = resolve; refuse = reject; });
+  let bus: SystemdBus, nested: Promise<void> | undefined;
+  const close = vi.fn(() => {
+    nested = bus[Symbol.asyncDispose]();
+    if (mode === "throw") throw failure;
+    return nativeClosed;
+  });
+  connect.mockResolvedValueOnce({ close });
+  bus = await SystemdBus.connectBroker("address", { timeoutMs: 1000 });
+  const first = bus.close();
+  expect(nested).toBe(first);
+  expect(bus.close()).toBe(first);
+  expect(close).toHaveBeenCalledTimes(1);
+  if (mode !== "throw") {
+    let settled = false;
+    void first.then(() => { settled = true; }, () => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    if (mode === "reject") refuse(failure);
+    else release();
+  }
+  if (mode === "resolve") await first;
+  else await expect(first).rejects.toMatchObject({ code: "operation-failed", cause: failure });
+});
+
 test("credential observation failures close the newly acquired connection", async () => {
   const close = vi.fn().mockResolvedValue(undefined);
   connect.mockResolvedValueOnce({ peerPid: 73, get peerUid() { throw new Error("access-denied: peer"); }, close });
