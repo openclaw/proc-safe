@@ -33,6 +33,14 @@ test("inspection rejects sparse environment key selections before native access"
     .toThrow(expect.objectContaining({ code: "invalid-argument" }));
 });
 
+test("inspection preserves typed failure when a key iterator throws", () => {
+  const cause = new Error("key iteration failed");
+  const keys = ["SELECTED"];
+  keys[Symbol.iterator] = () => { throw cause; };
+  expect(() => readProcessCommand(process.pid, { environmentKeys: keys }))
+    .toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+});
+
 test.runIf(process.env.PROC_SAFE_NATIVE === "require")("real command inspection and Worker boundary", () => {
   const output = execFileSync(process.execPath, ["scripts/inspect-proof.mjs"], { encoding: "utf8", timeout: 10_000 });
   console.log(output.trim());
