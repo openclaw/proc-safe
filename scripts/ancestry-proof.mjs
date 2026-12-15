@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
 import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
 import { proveAncestryTransitions } from "./ancestry-transitions.mjs";
 import { assertDefaultAncestry } from "./ancestry-proof-assertions.mjs";
+import { inspectFixture } from "./inspection-fixture.mjs";
 
 export async function proveAncestry() {
   assert.equal(proveAncestryTransitions(), 25);
@@ -15,9 +15,9 @@ export async function proveAncestry() {
   assert.equal(self.complete, true);
   assert.equal(self.stoppedBy, "through-pid");
 
-  const child = spawn(process.execPath, ["-e", "console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "inherit"] });
-  try {
-    await once(child.stdout, "data");
+  const child = spawn(process.execPath, ["-e", "console.log(process.pid); process.stdin.resume()"], { stdio: ["pipe", "pipe", "inherit"] });
+  await inspectFixture(child, pid => {
+    assert.equal(pid, child.pid, "ancestry fixture did not report its own PID");
     const limited = readProcessAncestry(child.pid, { maxDepth: 1 });
     assert.deepEqual(limited.chain.map(identity => identity.pid), [child.pid]);
     assert.equal(limited.complete, false);
@@ -34,11 +34,7 @@ export async function proveAncestry() {
     assert.deepEqual(throughSelf.chain.map(identity => identity.pid), [child.pid]);
     assert.equal(throughSelf.complete, true);
     assert.equal(throughSelf.stoppedBy, "through-pid");
-  } finally {
-    const closed = once(child, "close");
-    child.kill();
-    await closed;
-  }
+  });
   // The released child's numeric PID may already belong to another process.
   assertUnallocatedPid(readProcessIdentity);
   assertUnallocatedPid(readProcessAncestry);
