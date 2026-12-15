@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createInterface } from "node:readline";
+
+// A final fragment at EOF is not a complete PID report.
+async function readPid(output) {
+  let line = "";
+  for await (const chunk of output.iterator({ destroyOnReturn: false })) {
+    const newline = chunk.indexOf(10);
+    const length = newline < 0 ? chunk.length : newline;
+    assert.ok(line.length + length <= 11, "fixture process ID is out of range");
+    line += chunk.toString("latin1", 0, length);
+    if (newline < 0) continue;
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    assert.match(line, /^[1-9]\d*$/, "fixture did not report a process ID");
+    const pid = Number(line);
+    assert.ok(pid <= 0xffffffff, "fixture process ID is out of range");
+    return pid;
+  }
+  assert.fail("fixture did not report a complete process ID");
+}
 
 // Closing our end of stdin releases the fixture, even when its PID report is invalid.
 export async function inspectFixture(child, inspect) {
@@ -9,11 +26,7 @@ export async function inspectFixture(child, inspect) {
   let status;
   try {
     await once(child, "spawn");
-    const lines = createInterface({ input: child.stdout });
-    const { value } = await lines[Symbol.asyncIterator]().next();
-    assert.match(value ?? "", /^[1-9]\d*$/, "fixture did not report a process ID");
-    pid = Number(value);
-    assert.ok(Number.isSafeInteger(pid) && pid <= 0xffffffff, "fixture process ID is out of range");
+    pid = await readPid(child.stdout);
     await inspect(pid);
   } finally {
     child.stdin.end();
