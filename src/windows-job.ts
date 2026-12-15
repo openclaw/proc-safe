@@ -148,11 +148,13 @@ export class PinnedProcess implements Disposable {
     if (access !== "observe" && access !== "lifetime-owner" && access !== "job-member") {
       throw new ProcSafeError("invalid-argument", "access must be observe, lifetime-owner, or job-member");
     }
-    if (expect?.imagePath !== undefined) text(expect.imagePath, "imagePath");
-    if (expect?.startTimeMicros !== undefined && (!Number.isSafeInteger(expect.startTimeMicros) || expect.startTimeMicros < 0)) {
+    const imagePath = expect?.imagePath;
+    if (imagePath !== undefined) text(imagePath, "imagePath");
+    const startTimeMicros = expect?.startTimeMicros;
+    if (startTimeMicros !== undefined && (!Number.isSafeInteger(startTimeMicros) || startTimeMicros < 0)) {
       throw new ProcSafeError("invalid-argument", "startTimeMicros must be a nonnegative safe integer");
     }
-    const resource = call(() => native.openPinnedProcess(pid, expect?.imagePath, expect?.startTimeMicros, access));
+    const resource = call(() => native.openPinnedProcess(pid, imagePath, startTimeMicros, access));
     return resource === null ? null : new PinnedProcess(resource, key);
   }
   get identity(): ProcessIdentity { return Object.freeze(call(() => nativeOwner(pinned, this).identity)); }

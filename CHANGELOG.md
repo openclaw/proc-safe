@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Capture Windows process pin expectations once so the verified image and birth time reach the native open.
 - Reject sparse command-inspection environment key lists with `invalid-argument` before native access.
 - Resolve the selected Node installation’s npm symlink in package checks when another npm appears first on PATH.
 - Report unrecognized native errors as `operation-failed` when their messages lack a code delimiter.

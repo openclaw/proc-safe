@@ -1,11 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-vi.mock("../src/native.js", () => ({
+const { openPinnedProcess } = vi.hoisted(() => ({ openPinnedProcess: vi.fn(() => null) }));
+vi.mock("../src/native.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/native.js")>(),
   getNativeBinding: () => ({
-    createWindowsJob: vi.fn(), openWindowsJob: vi.fn(), openPinnedProcess: vi.fn(), isCurrentProcessInJob: vi.fn(),
+    createWindowsJob: vi.fn(), openWindowsJob: vi.fn(), openPinnedProcess, isCurrentProcessInJob: vi.fn(),
   }),
 }));
-import { spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
+import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 afterEach(() => Object.defineProperty(process, "platform", platform));
@@ -21,4 +23,17 @@ test("breakaway refuses shell execution and unsupported platforms", () => {
   expect(() => spawnWindowsProcess("C:\\node.exe", [], { breakawayFromJob: true, shell: true })).toThrow(expect.objectContaining({ code: "invalid-argument", message: expect.stringContaining("shell") }));
   Object.defineProperty(process, "platform", { value: "linux", configurable: true });
   expect(() => spawnWindowsProcess("node", [], { breakawayFromJob: true })).toThrow(expect.objectContaining({ code: "unsupported-platform" }));
+});
+
+test("pins forward each validated identity expectation exactly once", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const image = vi.fn().mockReturnValueOnce("expected.exe").mockReturnValue(undefined);
+  const birth = vi.fn().mockReturnValueOnce(123).mockReturnValue(undefined);
+  PinnedProcess.open(21, { expect: {
+    get imagePath() { return image(); },
+    get startTimeMicros() { return birth(); },
+  } });
+  expect(openPinnedProcess).toHaveBeenCalledWith(21, "expected.exe", 123, "observe");
+  expect(image).toHaveBeenCalledTimes(1);
+  expect(birth).toHaveBeenCalledTimes(1);
 });
