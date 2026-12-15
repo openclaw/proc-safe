@@ -38,6 +38,26 @@ describe("cold startup observation", () => {
     if (process.platform !== "win32") expect(result.signal).toMatch(/^SIG(?:TERM|KILL)$/);
   });
 
+  it("retains the child exit when diagnostic errors have no printable code", async () => {
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    for (const error of [null, { get code() { throw new Error("unavailable"); } }, { code: revoked.proxy }]) {
+      const child = new EventEmitter();
+      const observed = observeStartup("fixture", [], {
+        spawnChild: () => child, timeoutMs: 5000, sampleDelayMs: 0,
+        sample: async () => {
+          child.emit("error", error);
+          setImmediate(() => child.emit("exit", 37, null));
+          throw error;
+        },
+      });
+      child.emit("spawn");
+      await expect(observed).resolves.toMatchObject({
+        code: 37, timedOut: false, processErrors: ["unknown"], sample: { status: "failed", errorCode: "unknown" },
+      });
+    }
+  });
+
   it("preserves existing diagnostics across concurrent samples and cleanup", async () => {
     const directory = await mkdtemp(join(tmpdir(), "proc-safe-sample-test-"));
     const existing = join(directory, "startup-sample.txt");

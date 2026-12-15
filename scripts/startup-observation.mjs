@@ -2,6 +2,11 @@ import { spawn, execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+function errorCode(error) {
+  try { return String(error?.code ?? "unknown"); }
+  catch { return "unknown"; }
+}
+
 // Only the caller's tracked child is sampled or signalled. A timeout stays a failure.
 export async function observeStartup(command, args, {
   cwd, env, sample, timeoutMs = 30000, sampleDelayMs = 10000, killGraceMs = 1000,
@@ -18,7 +23,7 @@ export async function observeStartup(command, args, {
   const completion = new Promise(resolve => {
     child.once("spawn", () => { spawned = true; });
     child.on("error", error => {
-      const code = String(error.code ?? "unknown");
+      const code = errorCode(error);
       if (spawned) {
         processErrors.push(code);
       } else {
@@ -34,7 +39,7 @@ export async function observeStartup(command, args, {
   const sampleTimer = setTimeout(() => {
     if (!exited) {
       observation = Promise.resolve().then(() => sample(child.pid))
-        .catch(error => ({ status: "failed", errorCode: String(error.code ?? "unknown") }));
+        .catch(error => ({ status: "failed", errorCode: errorCode(error) }));
     }
   }, sampleDelayMs);
   const deadline = setTimeout(() => {

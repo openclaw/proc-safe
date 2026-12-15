@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the observed child exit when a startup sampler rejects with an unreadable error code.
+
 - Keep package checks on the selected npm CLI file when they run in a different working directory. Archive checks find bundled dependencies through linked npm installations and skip directories named `npm-cli.js`.
 
 - Report an unverifiable Linux procfs mount without claiming a mount crossing when its verification records are unreadable.
