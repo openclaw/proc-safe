@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { assertLinuxTickBirth } from "../scripts/identity-proof-assertions.mjs";
+import { freshHostTick } from "../scripts/linux-epoch-clock.mjs";
 import { proveLinuxEpoch } from "../scripts/linux-epoch-proof.mjs";
 
 test.each([
@@ -35,4 +36,13 @@ test.runIf(process.platform === "linux")("joins a silent clock probe and reports
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("uses the spawn interval to distinguish raw host and namespace ticks", () => {
+  for (const raw of [12000n, 12100n]) {
+    expect(freshHostTick(raw, 100, 1_000_000_000n, 121_001_000, 121_002_000)).toBe(12000n);
+  }
+  expect(freshHostTick(12000n, 100, 5_000_000n, 120_006_000, 120_007_000)).toBe(12000n);
+  expect(() => freshHostTick(12000n, 100, 5_000_000n, 120_001_000, 120_008_000)).toThrow("unique host birth tick");
+  expect(() => freshHostTick(13000n, 100, 1_000_000_000n, 121_001_000, 121_002_000)).toThrow("unique host birth tick");
 });
