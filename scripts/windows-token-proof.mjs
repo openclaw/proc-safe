@@ -93,10 +93,12 @@ if (!isMainThread) {
       copyFileSync(process.execPath, runtime);
       const dist = join(directory, "dist");
       mkdirSync(dist);
-      for (const name of ["windows-token", "native", "native-context", "native-error", "native-load-error", "errors"]) {
+      for (const name of ["windows-token", "native", "native-context", "linux-libc", "native-error", "native-load-error", "errors"]) {
         copyFileSync(new URL(`../dist/${name}.js`, import.meta.url), join(dist, `${name}.js`));
       }
       cpSync(new URL("../package.json", import.meta.url), join(directory, "package.json"));
+      mkdirSync(join(directory, "src"));
+      copyFileSync(new URL("../src/linux-libc.js", import.meta.url), join(directory, "src", "linux-libc.js"));
       const scripts = join(directory, "scripts");
       mkdirSync(scripts);
       copyFileSync(fileURLToPath(new URL(import.meta.url)), join(scripts, "windows-token-proof.mjs"));

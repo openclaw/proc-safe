@@ -1,3 +1,5 @@
+import { isMusl } from "../src/linux-libc.js";
+
 export const nativeTargets = [
   {
     "label": "linux-x64-gnu",
@@ -92,6 +94,6 @@ export function filesystemLauncherArtifact(target) {
 }
 export function hostNativeTarget() {
   const base = `${process.platform}-${process.arch}`;
-  const suffix = process.platform === "win32" ? "-msvc" : process.platform === "linux" ? (process.report?.getReport().header?.glibcVersionRuntime ? "-gnu" : "-musl") : "";
+  const suffix = process.platform === "win32" ? "-msvc" : process.platform === "linux" ? (isMusl() ? "-musl" : "-gnu") : "";
   return nativeTargets.find(target => target.label === base + suffix);
 }

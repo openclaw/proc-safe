@@ -15,7 +15,7 @@ try {
   chmodSync(directory, 0o755);
   const workspace = join(directory, "workspace");
   mkdirSync(workspace, { mode: 0o755 });
-  for (const name of ["dist", "scripts", "test/fixtures", "package.json"]) {
+  for (const name of ["dist", "scripts", "src/linux-libc.js", "test/fixtures", "package.json"]) {
     cpSync(new URL(name, root), join(workspace, name), { recursive: true });
   }
   const target = hostNativeTarget();
