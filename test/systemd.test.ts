@@ -18,6 +18,15 @@ describe("systemd contracts", () => {
     expect(fromNativeError(new Error("access-denied: dbus-error[org.freedesktop.DBus.Error.AccessDenied]")).details)
       .toEqual({ dbusErrorName: "org.freedesktop.DBus.Error.AccessDenied" });
   });
+  test("connection factories ignore call-only reply budgets", async () => {
+    for (const factory of ["connectBroker", "connectMachineBroker", "connectUserManager", "connectPrivatePeer"] as const) {
+      let reads = 0;
+      const options = { timeoutMs: 1000, get replyBudgetBytes() { reads++; return 0; } };
+      // An empty address reaches the same validation on every platform without opening a bus.
+      await expect(SystemdBus[factory]("", options)).rejects.toMatchObject({ code: "invalid-argument" });
+      expect(reads).toBe(0);
+    }
+  });
   test("invalid arguments are typed", async () => {
     for (const timeoutMs of [0, -1, NaN, Infinity]) {
       await expect(SystemdBus.connectBroker("unix:path=/missing", { timeoutMs })).rejects.toMatchObject({ code: "invalid-argument" });

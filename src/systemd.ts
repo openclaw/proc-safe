@@ -50,9 +50,13 @@ function text(value: string, name: string): string {
   if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
   return value;
 }
-function validateOptions(value: SystemdCallOptions) {
+function validateTimeout(value: SystemdConnectOptions): number {
   const timeoutMs = value?.timeoutMs;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
+  return timeoutMs;
+}
+function validateOptions(value: SystemdCallOptions) {
+  const timeoutMs = validateTimeout(value);
   const budget = value.replyBudgetBytes ?? 1024 * 1024;
   if (!Number.isSafeInteger(budget) || budget < 1) invalid("replyBudgetBytes must be a positive safe integer");
   return { timeoutMs, budget };
@@ -81,7 +85,7 @@ export class SystemdBus implements AsyncDisposable {
   }
 
   static async #connect(mode: string, address: string, options: SystemdConnectOptions): Promise<SystemdBus> {
-    const { timeoutMs } = validateOptions(options);
+    const timeoutMs = validateTimeout(options);
     text(address, mode === "machine" ? "machine" : "address");
     if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "systemd is supported only on Linux");
     const connect = getNativeBinding()?.connectSystemd;
