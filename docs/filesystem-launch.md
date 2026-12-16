@@ -34,7 +34,7 @@ from other writers and validate application-specific root relationships.
 The single-threaded helper applies Linux Landlock and `no_new_privs` before
 executing the target. It requires Landlock ABI 3 or later, including referral
 and truncation restrictions. Missing paths, unsupported kernels and setup errors
-exit with status 126 without executing the target. Invalid executable formats
+exit with status 126 without executing the target. Failure diagnostics on stderr pipes and sockets are best-effort and may be omitted when the reader is not draining them. Invalid executable formats
 also exit 126, with no shell fallback; valid shebang scripts use their declared
 interpreter. There is no unrestricted fallback. The wrapper then becomes the
 target: PID, environment, selected
@@ -43,6 +43,10 @@ apply only to the target after restriction; they do not change the calling proce
 the helper's startup environment. Overrides appear in helper arguments; use only
 nonsecret values and keep credentials in the caller's explicit IPC or descriptor channel. New target
 threads and descendants inherit the restriction.
+
+The preparer captures the three array lengths before reading their elements, then reads each selected slot once by index. An element getter can change a later slot, but cannot add another grant or argument by extending an array.
+Paths, argument strings, environment names and values must be well-formed Unicode without NUL.
+An unpaired UTF-16 surrogate would change the requested bytes when Node starts the helper.
 
 `prepareFilesystemRestrictedLaunch` validates arguments and resolves the
 installed helper. It does not probe the kernel or acquire the grants; those

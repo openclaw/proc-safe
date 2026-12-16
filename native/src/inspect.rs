@@ -87,6 +87,9 @@ pub fn list_processes(
 #[cfg(target_os = "linux")]
 mod linux;
 
+#[cfg(any(target_os = "macos", windows, test))]
+mod budget;
+
 #[cfg(target_os = "macos")]
 mod darwin_census;
 
@@ -94,7 +97,7 @@ mod darwin_census;
 mod macos {
     use super::*;
     use crate::error::io;
-    use std::{ffi::c_void, mem::size_of};
+    use std::{collections::HashMap, ffi::c_void, mem::size_of};
 
     #[cfg(target_arch = "aarch64")]
     pub fn supported() -> Result<bool> {
@@ -217,6 +220,12 @@ mod macos {
         Ok(&tail[..length])
     }
 
+    fn selected_key<'a>(entry: &[u8], keys: &HashMap<&[u8], &'a str>) -> Option<(&'a str, usize)> {
+        let separator = entry.iter().position(|&byte| byte == b'=')?;
+        let key = keys.get(&entry[..separator]).copied()?;
+        Some((key, separator + 1))
+    }
+
     fn parse(bytes: &[u8], keys: &[String]) -> Result<ProcessCommand> {
         let argc = i32::from_ne_bytes(bytes[..4].try_into().unwrap());
         if argc < 0 || argc as usize > bytes.len() - 4 {
@@ -246,6 +255,10 @@ mod macos {
         }
         let mut environment = Vec::new();
         if !keys.is_empty() {
+            let keys: HashMap<_, _> = keys
+                .iter()
+                .map(|key| (key.as_bytes(), key.as_str()))
+                .collect();
             while offset < bytes.len() && bytes[offset] != 0 {
                 let entry_offset = offset;
                 let entry = terminated(bytes, &mut offset)?;
@@ -260,19 +273,26 @@ mod macos {
                         "ambiguous Darwin environment boundary",
                     ));
                 }
-                if let Some(separator) = entry.iter().position(|&byte| byte == b'=')
-                    && let Some(key) = keys
-                        .iter()
-                        .find(|key| key.as_bytes() == &entry[..separator])
-                {
+                if let Some((key, value_offset)) = selected_key(entry, &keys) {
                     environment.push(EnvironmentEntry {
-                        key: key.clone(),
-                        value: string(&entry[separator + 1..])?,
+                        key: key.to_owned(),
+                        value: string(&entry[value_offset..])?,
                     });
                 }
             }
             if offset == bytes.len() {
                 return Err(failure("incomplete", "unterminated Darwin environment"));
+            }
+            // An empty envp string and padding before Apple's startup vector both
+            // appear as NUL. A later match cannot safely be returned or omitted.
+            if bytes[offset..]
+                .split(|&byte| byte == 0)
+                .any(|entry| selected_key(entry, &keys).is_some())
+            {
+                return Err(failure(
+                    "incomplete",
+                    "ambiguous Darwin environment boundary",
+                ));
             }
         }
         Ok(ProcessCommand {
@@ -285,8 +305,106 @@ mod macos {
     }
 }
 
+// A 64-bit observer can address memory above a WOW64 target's pointer domain.
+// For a narrow pointer the last byte at 0xffff_ffff is still in range.
+#[cfg(any(windows, test))]
+fn foreign_bytes_remaining(address: usize, narrow: bool) -> usize {
+    if narrow {
+        usize::try_from((1u64 << 32).saturating_sub(address as u64)).unwrap_or(usize::MAX)
+    } else {
+        usize::MAX - address
+    }
+}
+
+#[cfg(any(windows, test))]
+fn check_region_size(
+    actual: usize,
+    expected: usize,
+    failure: impl FnOnce() -> napi::Error,
+) -> Result<()> {
+    if actual == 0 {
+        return Err(failure());
+    }
+    if actual != expected {
+        return Err(crate::error::failure(
+            "layout-mismatch",
+            "invalid memory region information length",
+        ));
+    }
+    Ok(())
+}
+
+// A non-null entry comes from Shell32's owned argument table. Its storage must
+// be readable through the terminator or the supplied bound.
+#[cfg(any(windows, test))]
+unsafe fn parsed_argument(argument: *const u16, bound: usize) -> Result<String> {
+    if argument.is_null() {
+        return Err(failure("layout-mismatch", "null parsed argument"));
+    }
+    let mut length = 0;
+    while length < bound && unsafe { *argument.add(length) } != 0 {
+        length += 1;
+    }
+    if length == bound {
+        return Err(failure("layout-mismatch", "unterminated parsed argument"));
+    }
+    String::from_utf16(unsafe { std::slice::from_raw_parts(argument, length) })
+        .map_err(|_| failure("layout-mismatch", "invalid parsed argument UTF-16"))
+}
+
+#[test]
+fn parsed_arguments_check_the_pointer_and_terminator_before_decoding() {
+    let valid = [0u16];
+    assert_eq!(unsafe { parsed_argument(valid.as_ptr(), 1) }.unwrap(), "");
+    let invalid = [0xd800u16, 0];
+    let unterminated = [120u16, 121];
+    for (pointer, bound) in [
+        (std::ptr::null(), 2),
+        (invalid.as_ptr(), 2),
+        (unterminated.as_ptr(), 2),
+    ] {
+        assert!(
+            unsafe { parsed_argument(pointer, bound) }
+                .unwrap_err()
+                .reason
+                .starts_with("layout-mismatch:")
+        );
+    }
+}
+
+#[test]
+fn a_short_region_query_does_not_consult_last_error() {
+    let no_error = || panic!("last error is undefined after a successful query");
+    assert!(check_region_size(48, 48, no_error).is_ok());
+    for length in [1, 47, 49] {
+        assert!(
+            check_region_size(length, 48, no_error)
+                .unwrap_err()
+                .reason
+                .starts_with("layout-mismatch:")
+        );
+    }
+    let denied = check_region_size(0, 48, || failure("access-denied", "query denied"));
+    assert!(denied.unwrap_err().reason.starts_with("access-denied:"));
+}
+
+#[test]
+fn wow64_ranges_can_end_at_but_never_cross_four_gib() {
+    for size in [2, 4, 20, 76, 4096] {
+        let start = u32::MAX as usize - (size - 1);
+        assert_eq!(foreign_bytes_remaining(start, true), size);
+        assert_eq!(foreign_bytes_remaining(start + 1, true), size - 1);
+    }
+    if let Ok(boundary) = usize::try_from(1u64 << 32) {
+        assert_eq!(foreign_bytes_remaining(boundary, true), 0);
+        assert_eq!(foreign_bytes_remaining(boundary + 2, true), 0);
+        assert!(foreign_bytes_remaining(boundary, false) > 4096);
+    }
+}
+
 #[cfg(windows)]
 mod windows {
+    use super::budget::Budget;
     use super::*;
     use std::{
         ffi::c_void,
@@ -294,8 +412,8 @@ mod windows {
     };
     use windows_sys::Win32::{
         Foundation::{
-            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER,
-            GetLastError, HANDLE, LocalFree,
+            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, GetLastError, HANDLE,
+            LocalFree,
         },
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{EqualSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser},
@@ -377,11 +495,11 @@ mod windows {
         Ok(())
     }
 
-    fn memory(handle: HANDLE, address: usize, length: usize) -> Result<Vec<u8>> {
+    fn memory(handle: HANDLE, address: usize, length: usize, narrow: bool) -> Result<Vec<u8>> {
         if address == 0
             || length == 0
             || length > ENV_LIMIT
-            || address.checked_add(length).is_none()
+            || length > foreign_bytes_remaining(address, narrow)
         {
             return Err(failure("layout-mismatch", "invalid foreign memory range"));
         }
@@ -462,7 +580,7 @@ mod windows {
             normalized,
             narrow,
         )?;
-        let value = wide(&memory(handle, address, length)?)?;
+        let value = wide(&memory(handle, address, length, narrow)?)?;
         if value.contains('\0') {
             return Err(failure(
                 "layout-mismatch",
@@ -476,22 +594,30 @@ mod windows {
         handle: HANDLE,
         address: usize,
         keys: &[String],
+        narrow: bool,
     ) -> Result<Vec<EnvironmentEntry>> {
         let mut bytes = Vec::new();
         let mut cursor = address;
         loop {
+            let remaining = foreign_bytes_remaining(cursor, narrow);
+            if narrow && remaining == 0 {
+                return Err(failure(
+                    "incomplete",
+                    "environment has no terminator in range",
+                ));
+            }
             let mut region: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-            if unsafe {
+            let actual = unsafe {
                 VirtualQueryEx(
                     handle,
                     cursor as *const c_void,
                     &mut region,
                     size_of::<MEMORY_BASIC_INFORMATION>(),
                 )
-            } != size_of::<MEMORY_BASIC_INFORMATION>()
-            {
-                return Err(win_error("VirtualQueryEx"));
-            }
+            };
+            check_region_size(actual, size_of::<MEMORY_BASIC_INFORMATION>(), || {
+                win_error("VirtualQueryEx")
+            })?;
             let base = region.BaseAddress as usize;
             let end = base
                 .checked_add(region.RegionSize)
@@ -503,12 +629,15 @@ mod windows {
             {
                 return Err(failure("incomplete", "unreadable environment region"));
             }
-            let length = (end - cursor).min(4096).min(ENV_LIMIT - bytes.len());
+            let length = (end - cursor)
+                .min(4096)
+                .min(ENV_LIMIT - bytes.len())
+                .min(remaining);
             if length == 0 || !length.is_multiple_of(2) {
                 return Err(failure("incomplete", "environment exceeds bounded read"));
             }
             let start = bytes.len().saturating_sub(2);
-            bytes.extend(memory(handle, cursor, length)?);
+            bytes.extend(memory(handle, cursor, length, narrow)?);
             if let Some(offset) = (start..bytes.len().saturating_sub(3))
                 .step_by(2)
                 .find(|&offset| bytes[offset..offset + 4] == [0, 0, 0, 0])
@@ -590,33 +719,9 @@ mod windows {
         }
         let mut result = Vec::new();
         for &argument in unsafe { std::slice::from_raw_parts(owner.0, count as usize) } {
-            let mut length = 0;
-            while length < input.len() && unsafe { *argument.add(length) } != 0 {
-                length += 1;
-            }
-            if length == input.len() {
-                return Err(failure("layout-mismatch", "unterminated parsed argument"));
-            }
-            result.push(
-                String::from_utf16(unsafe { std::slice::from_raw_parts(argument, length) })
-                    .map_err(|_| failure("layout-mismatch", "invalid parsed argument UTF-16"))?,
-            );
+            result.push(unsafe { parsed_argument(argument, input.len()) }?);
         }
         Ok(result)
-    }
-
-    struct Budget {
-        started: std::time::Instant,
-        timeout_ms: f64,
-    }
-
-    impl Budget {
-        fn check(&self) -> Result<()> {
-            if self.started.elapsed().as_secs_f64() * 1000.0 >= self.timeout_ms {
-                return Err(failure("timeout", "process census exceeded timeoutMs"));
-            }
-            Ok(())
-        }
     }
 
     fn token_owner(handle: HANDLE) -> Result<Vec<u8>> {
@@ -625,48 +730,41 @@ mod windows {
             return Err(win_error("OpenProcessToken"));
         }
         let token = OwnedHandle(token);
+        let capacity = crate::windows_sid::information_size(
+            token.0,
+            TokenUser,
+            size_of::<TOKEN_USER>(),
+            "TokenUser",
+        )?;
         let mut length = 0;
-        if unsafe { GetTokenInformation(token.0, TokenUser, std::ptr::null_mut(), 0, &mut length) }
-            != 0
-            || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER
-        {
-            return Err(win_error("GetTokenInformation size"));
-        }
-        if (length as usize) < size_of::<TOKEN_USER>() || length > 65536 {
-            return Err(failure("layout-mismatch", "invalid token information size"));
-        }
-        let mut bytes = vec![0u8; length as usize];
+        let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
         if unsafe {
             GetTokenInformation(
                 token.0,
                 TokenUser,
-                bytes.as_mut_ptr().cast(),
-                length,
+                storage.as_mut_ptr().cast(),
+                capacity,
                 &mut length,
             )
         } == 0
         {
             return Err(win_error("GetTokenInformation"));
         }
-        if (length as usize) < size_of::<TOKEN_USER>() || length as usize > bytes.len() {
+        if (length as usize) < size_of::<TOKEN_USER>() || length > capacity {
             return Err(failure("layout-mismatch", "invalid returned token size"));
         }
-        let user = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<TOKEN_USER>()) };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(storage.as_ptr().cast::<u8>(), length as usize) };
+        let user = unsafe { &*storage.as_ptr().cast::<TOKEN_USER>() };
         let offset = (user.User.Sid as usize)
             .checked_sub(bytes.as_ptr() as usize)
             .ok_or_else(|| failure("layout-mismatch", "token SID outside allocation"))?;
-        let header = bytes
-            .get(offset..offset.saturating_add(8))
-            .filter(|_| offset + 8 <= length as usize)
-            .ok_or_else(|| failure("layout-mismatch", "truncated token SID"))?;
-        let sid_length = 8 + usize::from(header[1]) * 4;
-        if header[1] > 15 || offset.saturating_add(sid_length) > length as usize {
-            return Err(failure("layout-mismatch", "invalid token SID length"));
-        }
+        let sid = crate::windows_sid::token_sid(bytes, offset, size_of::<TOKEN_USER>())
+            .ok_or_else(|| failure("layout-mismatch", "invalid token SID layout"))?;
         if unsafe { IsValidSid(user.User.Sid) } == 0 {
             return Err(failure("layout-mismatch", "invalid token SID"));
         }
-        Ok(bytes[offset..offset + sid_length].to_vec())
+        Ok(sid.to_vec())
     }
 
     fn observed<T>(result: Result<T>) -> Result<Option<T>> {
@@ -688,16 +786,7 @@ mod windows {
         include_command: bool,
         selected: Option<Vec<u32>>,
     ) -> Result<Vec<ProcessSnapshot>> {
-        let budget = Budget {
-            started: std::time::Instant::now(),
-            timeout_ms,
-        };
-        if !timeout_ms.is_finite() || timeout_ms <= 0.0 {
-            return Err(failure(
-                "invalid-argument",
-                "timeoutMs must be positive and finite",
-            ));
-        }
+        let budget = Budget::new(timeout_ms)?;
         budget.check()?;
         const PID_CAP: usize = 65_536;
         let mut pids = vec![0u32; PID_CAP];
@@ -814,14 +903,14 @@ mod windows {
         } else {
             pointer(&basic, 8, false)
         };
-        let peb_bytes = memory(handle, peb, if narrow { 20 } else { 40 })?;
+        let peb_bytes = memory(handle, peb, if narrow { 20 } else { 40 }, narrow)?;
         let address = location(
             pointer(&peb_bytes, if narrow { 16 } else { 32 }, narrow),
             0,
             true,
             narrow,
         )?;
-        let header = memory(handle, address, if narrow { 76 } else { 136 })?;
+        let header = memory(handle, address, if narrow { 76 } else { 136 }, narrow)?;
         let maximum = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let length = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
         if length < header.len() || length > maximum || maximum > ENV_LIMIT {
@@ -866,7 +955,12 @@ mod windows {
             Vec::new()
         } else {
             let value = pointer(&header, if narrow { 72 } else { 128 }, narrow);
-            environment(handle, location(value, address, true, narrow)?, keys)?
+            environment(
+                handle,
+                location(value, address, true, narrow)?,
+                keys,
+                narrow,
+            )?
         };
         Ok(ProcessCommand {
             executable,

@@ -19,6 +19,8 @@ const code = child.exitCode(); // null while running, otherwise the unsigned exi
 const { activeProcesses } = job.accounting();
 ```
 
+Job names, job spawn strings (including environment keys and values), and pinned image expectations must be well-formed Unicode without NUL. An unpaired UTF-16 surrogate raises `invalid-argument`.
+
 ## API
 
 ```ts
@@ -69,10 +71,14 @@ function isSupported(): boolean;
 
 `ProcessIdentity` is the existing [identity type](identity.md). The pinned getter reads the
 retained kernel handle afresh, including `exited`; it never reopens a PID. Image and birth
-expectations must match exactly or throw `operation-failed`. Only a proven missing process
-returns null. Expectations belong in `options.expect` (the former second positional
-expectation object is no longer supported). Image/ancestry selection and authorization
-policy remain in the caller.
+expectations must match exactly or throw `operation-failed`. Before acquisition, two
+generations can match the same image and reported birth at the available precision.
+After acquisition the retained handle continues to name the opened object. Only a proven missing process
+returns null. Put expectations in `options.expect`. A top-level `imagePath` or
+`startTimeMicros` throws `invalid-argument` before the native process is opened,
+including when nested expectations are also present. If supplied, `expect` must be an object
+with optional identity fields. A throwing option getter raises `operation-failed` with the
+original cause. Image/ancestry selection and authorization policy remain in the caller.
 
 Choose `options.access` for the intended operation; it defaults to `"observe"` and is
 available as the readonly `access` property. Each pin requests exactly these process rights:
@@ -102,6 +108,10 @@ existing job. `open` returns null only for a proven missing name; denial throws.
 new local handle: all owners must close before kill-on-close takes effect. Job enumeration
 returns one complete observation, bounded to 4096 members, or throws `incomplete`; the list
 is not authority to act on a PID. Accounting and enumeration do not wait for extinction.
+
+Job creation and spawn surface throwing option or environment reads as `operation-failed`
+with the original cause before acquiring the job or creating the child. A supplied spawn
+environment supplies its own enumerable fields, including on callable objects.
 
 `spawn` uses an explicit executable and raw Windows command line; quoting and shell choice
 belong to the caller. It supplies atomic job admission and an inherited-handle allowlist.
@@ -240,7 +250,9 @@ by Windows Task Scheduler.
 `spawnWindowsProcess(command, args, options)` delegates to Node's `spawn` unchanged
 unless `breakawayFromJob: true` is explicitly requested. The default route works
 on all Node platforms and does not load a native binding. The opt-in route requires
-Windows x64/ARM64 and an explicit executable path, and rejects shell execution.
+Windows x64/ARM64 and a fully qualified executable path, such as `C:\apps\tool.exe`
+or `\\server\share\tool.exe`. A path rooted on the current drive, such as
+`\apps\tool.exe`, is rejected. Shell execution is also rejected.
 
 The payload has a new process group and no console window. The opt-in route
 launches the package's native `proc-safe-spawn.exe` with the caller-supplied stdio,

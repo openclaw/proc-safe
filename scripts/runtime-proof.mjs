@@ -5,14 +5,16 @@ import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
+import { readWorkerResult } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { readProcessIdentity, readProcessAncestry, isSupported } from "../dist/identity.js";
 import * as darwin from "../dist/darwin.js";
 import { proveZombie } from "./zombie-proof.mjs";
-import { assertSameIdentity, readAfterClose } from "./identity-proof-assertions.mjs";
+import { assertSameIdentity, unallocatedPid } from "./identity-proof-assertions.mjs";
 import { proveLinuxEpoch } from "./linux-epoch-proof.mjs";
 import { proveRetainedExit } from "./windows-exit-proof.mjs";
 import { proveAncestry } from "./ancestry-proof.mjs";
+import { assertBirthOrder } from "./ancestry-proof-assertions.mjs";
 
 execFileSync(process.execPath, [fileURLToPath(new URL("./ancestry-init-proof.mjs", import.meta.url))], { encoding: "utf8" });
 assert.equal(isSupported(), true, "this runtime lane requires working native identity");
@@ -34,13 +36,11 @@ assertSameIdentity(readProcessIdentity(process.pid), self);
 const ancestryProof = await proveAncestry();
 
 const earliest = Date.now() * 1000;
-let childIdentity;
 const child = spawn(process.execPath, ["-e", "process.title = 'proc) test (name'; console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "inherit"] });
 try {
   await once(child.stdout, "data");
   const latest = Date.now() * 1000;
   const identity = readProcessIdentity(child.pid);
-  childIdentity = identity;
   assert.equal(identity.exited, false);
   assert.equal(identity.pid, child.pid);
   assert.equal(identity.parentPid, process.pid);
@@ -50,14 +50,16 @@ try {
   assert.ok(identity.startTimeMicros <= latest + epochTolerance);
   const ancestry = readProcessAncestry(child.pid, { maxDepth: 2 });
   assert.deepEqual(ancestry.chain.map(p => p.pid), [child.pid, process.pid]);
-  assert.ok(ancestry.chain[1].startTimeMicros <= ancestry.chain[0].startTimeMicros);
+  assertBirthOrder(ancestry.chain[1], ancestry.chain[0]);
 } finally {
   // exit announces termination; close also releases Node's retained handles.
   const closed = once(child, "close");
   child.kill();
   await closed;
 }
+if (process.platform === "freebsd") await import("./freebsd-thread-id-proof.mjs");
 if (process.platform === "linux") {
+  await import("./linux-thread-id-proof.mjs");
   const dir = mkdtempSync(join(tmpdir(), "proc-safe-name-"));
   let raw;
   try {
@@ -68,7 +70,7 @@ if (process.platform === "linux") {
     const identity = readProcessIdentity(raw.pid);
     assert.equal(identity.pid, raw.pid);
     assert.equal(identity.parentPid, process.pid);
-    assert.ok(identity.startTimeMicros > self.startTimeMicros);
+    assertBirthOrder(self, identity);
   } finally {
     if (raw) {
       const closed = once(raw, "close");
@@ -78,33 +80,22 @@ if (process.platform === "linux") {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const remaining = readAfterClose(child.pid, childIdentity);
-if (remaining.restricted) {
-  assert.throws(() => readProcessAncestry(child.pid, { maxDepth: 1 }), error =>
-    error.code === "access-denied" && error.details?.reason === "visibility-policy");
-} else {
-  const ancestry = readProcessAncestry(child.pid, { maxDepth: 1 });
-  if (remaining.result) assertSameIdentity(ancestry.chain[0], remaining.result);
-  else assert.equal(ancestry, null);
-}
 if (process.platform !== "win32") await proveZombie();
 else await proveRetainedExit();
 
 const worker = new Worker(new URL("./worker-proof.mjs", import.meta.url));
-const workerExit = once(worker, "exit");
-const [result] = await once(worker, "message");
+const result = await readWorkerResult(worker);
 assertSameIdentity(result.identity, self);
 assert.equal(result.ancestryChecks, 6);
 if (process.platform === "darwin") {
   const coalition = darwin.readProcessCoalition(process.pid);
   assert.ok(coalition === null || typeof coalition.id === "bigint" && coalition.id > 0n);
   assert.deepEqual(result.coalition, coalition);
-  assert.equal(darwin.readProcessCoalition(child.pid), null);
+  assert.equal(darwin.readProcessCoalition(unallocatedPid), null);
 } else {
   assert.equal(darwin.isSupported(), false);
   assert.throws(() => darwin.readProcessCoalition(process.pid), e => e.code === "unsupported-platform");
 }
-assert.deepEqual(await workerExit, [0]);
 if (process.platform === "linux") {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-epoch-"));
   try {
@@ -112,10 +103,8 @@ if (process.platform === "linux") {
     execFileSync("cc", [new URL("../test/fixtures/linux-epoch.c", import.meta.url).pathname, "-o", executable]);
     await proveLinuxEpoch(executable);
     const epochWorker = new Worker(new URL("./worker-proof.mjs", import.meta.url), { workerData: { epochExecutable: executable } });
-    const exited = once(epochWorker, "exit");
-    const [proof] = await once(epochWorker, "message");
+    const proof = await readWorkerResult(epochWorker);
     assert.equal(proof.epochSamples, 32);
-    assert.deepEqual(await exited, [0]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

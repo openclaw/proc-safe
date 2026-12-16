@@ -1,16 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readManifestText } from "./release-input.mjs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { nativeTargets } from "./native-targets.mjs";
 import { mapReleasePairs } from "./map-release-pairs.mjs";
-import { publishOrVerify } from "./publish-or-verify.mjs";
+import { loadReleaseArtifact, publishOrVerify } from "./publish-or-verify.mjs";
 
 export async function publishReleasePackages({
   artifactsDir = "release-artifacts",
   publish = publishOrVerify,
 } = {}) {
   const directory = resolve(artifactsDir);
-  const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  const manifest = JSON.parse(readManifestText(join(directory, "manifest.json")));
   if (!Array.isArray(manifest) || manifest.length < 2) {
     throw new Error("release manifest must contain platform packages and the root package");
   }
@@ -23,6 +23,7 @@ export async function publishReleasePackages({
   if (platformPackages.length !== expected.size || platformPackages.some(entry => !expected.delete(entry.name)) || expected.size) {
     throw new Error("release manifest must contain each of the ten platform packages exactly once");
   }
+  for (const artifact of manifest) await loadReleaseArtifact(artifact.name, directory);
   await mapReleasePairs(platformPackages, artifact => publish({ packageName: artifact.name, artifactsDir: directory }));
   await publish({ packageName: rootPackages[0].name, artifactsDir: directory });
 }

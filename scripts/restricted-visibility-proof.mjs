@@ -4,13 +4,24 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { ProcSafeError } from "../dist/errors.js";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
 
+import { readProcessCommand } from "../dist/inspect.js";
+import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
+
 const pid = isMainThread ? Number(process.argv[2]) : workerData.pid;
 assert.ok(Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+if (isMainThread && process.argv[3] === "--visible-first") {
+  assert.equal(readProcessIdentity(pid)?.pid, pid);
+  const restriction = once(process, "message");
+  process.send("visible");
+  assert.equal((await restriction)[0], "restricted");
+  process.disconnect();
+}
 assert.throws(() => readProcessIdentity(pid), error => error instanceof ProcSafeError
   && error.code === "access-denied" && error.details?.reason === "visibility-policy");
 assert.equal(readProcessIdentity(process.pid)?.pid, process.pid);
 assert.throws(() => readProcessAncestry(pid), error => error instanceof ProcSafeError
   && error.code === "access-denied" && error.details?.reason === "visibility-policy");
+if (process.platform === "linux") assertUnallocatedPid(readProcessCommand);
 const ancestry = readProcessAncestry(process.pid);
 assert.equal(ancestry.chain[0].pid, process.pid);
 assert.ok(ancestry.chain.every(identity => identity.pid > 1));

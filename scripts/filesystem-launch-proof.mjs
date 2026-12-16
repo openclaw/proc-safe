@@ -55,8 +55,29 @@ async function prove() {
   };
   let child;
   try {
+    const replacementPath = join(root, "\ufffd");
+    mkdirSync(replacementPath);
+    // Some runtimes normalize a lone surrogate inside path.join before the API sees it.
+    const malformedPath = root + "/\ud800";
+    assert.throws(() => prepareFilesystemRestrictedLaunch({ ...options, readWritePaths: [malformedPath] }),
+      { code: "invalid-argument" });
+    const unicodeLaunch = prepareFilesystemRestrictedLaunch({ ...options, executable: "/bin/sh",
+      readWritePaths: [replacementPath], args: ["-c", 'printf %s "$1" > "$2"', "fixture", "\u{1f642}", join(replacementPath, "marker")] });
+    child = spawn(unicodeLaunch.command, unicodeLaunch.args, { stdio: "ignore" });
+    assert.deepEqual(await once(child, "close"), [0, null]);
+    assert.equal(readFileSync(join(replacementPath, "marker"), "utf8"), "\u{1f642}");
     const parentValue = process.env.PROC_SAFE_LAUNCH_TEST;
-    const launch = prepareFilesystemRestrictedLaunch(options);
+    const readOnlyPaths = options.readOnlyPaths.slice();
+    const readWritePaths = options.readWritePaths.slice();
+    const args = options.args.slice();
+    Object.defineProperty(readOnlyPaths, 0, { get() {
+      readOnlyPaths.push(join(root, "missing-late-grant"));
+      readWritePaths.push(privateRoot);
+      args.push("late-argument");
+      return options.readOnlyPaths[0];
+    } });
+    const launch = prepareFilesystemRestrictedLaunch({ ...options, readOnlyPaths, readWritePaths, args });
+    assert.deepEqual(launch.args.slice(-options.args.length), options.args);
     const fd = openSync(inherited, "w");
     try {
       child = spawn(launch.command, launch.args, { stdio: ["pipe", "pipe", "pipe", "pipe", "ipc", fd] });

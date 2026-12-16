@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { requireNativeMethod } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding } from "./native.js";
 
@@ -7,8 +8,7 @@ export function readCurrentAppContainerSid(): string | null {
   if (process.platform !== "win32") {
     throw new ProcSafeError("unsupported-platform", "AppContainer token inspection requires Windows");
   }
-  const read = getNativeBinding()?.readCurrentAppContainerSid;
-  if (!read) throw new ProcSafeError("helper-unavailable", "native AppContainer token inspection is unavailable");
+  const read = requireNativeMethod(getNativeBinding(), "readCurrentAppContainerSid", "native AppContainer token inspection is unavailable");
   try { return read(); }
   catch (error) { throw fromNativeError(error); }
 }

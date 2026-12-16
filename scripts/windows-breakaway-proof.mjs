@@ -63,18 +63,34 @@ async function closedStreamsBoundary() {
     payload?.close();
   }
 }
+async function verbatimArgv0(spawnChild, options = {}) {
+  const child = spawnChild(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.argv0))"], {
+    ...options, argv0: "", windowsVerbatimArguments: true, stdio: ["ignore", "pipe", "inherit"], timeout: 8000,
+  });
+  const chunks = [];
+  child.stdout.on("data", chunk => chunks.push(chunk));
+  assert.deepEqual(await once(child, "close"), [0, null]);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
 async function owner(allowBreakaway, lifetimeOwnerPid) {
   const lifetimeOwner = PinnedProcess.open(lifetimeOwnerPid, { access: "lifetime-owner" });
   try { bindCurrentProcessLifetimeTo(lifetimeOwner, { allowBreakaway: true }); } finally { lifetimeOwner.close(); }
   const inner = WindowsJob.create({ allowBreakaway });
   inner.assignCurrentProcess();
+  if (allowBreakaway) {
+    assert.equal(await verbatimArgv0(spawnWindowsProcess, { breakawayFromJob: true }), "");
+    // Ordinary spawning inherits the runtime's handling of an empty argv0.
+    assert.equal(await verbatimArgv0(spawnWindowsProcess, { breakawayFromJob: false }), await verbatimArgv0(spawn));
+  }
   const ordinary = spawnWindowsProcess(process.execPath, ["-e", "setInterval(() => {},1000)"], { stdio: "ignore" });
   assert.ok(inner.processIds().includes(ordinary.pid), "ordinary child inherits the inner Job");
   const args = ["", "space value", 'quote"trail\\', "漢字"];
+  const argv0 = "synthetic node\\";
   const escaped = spawnWindowsProcess(process.execPath, ["-e", payload, "--", ...args], {
     breakawayFromJob: true,
     detached: true,
-    argv0: "synthetic-node",
+    argv0,
     env: { ...process.env, PROC_SAFE_BREAKAWAY_SAMPLE: "synthetic" },
     stdio: [0, 1, 2, "ipc"],
   });
@@ -85,10 +101,10 @@ async function owner(allowBreakaway, lifetimeOwnerPid) {
     return;
   }
   const [hello] = await once(escaped, "message");
-  assert.deepEqual(hello, { pid: hello.pid, value: "hello", argv0: "synthetic-node", sample: "synthetic" });
+  assert.deepEqual(hello, { pid: hello.pid, value: "hello", argv0, sample: "synthetic" });
   // Observe the OS argv: a runtime CLI can normalize its JavaScript process.argv
   // independently of the command line that the spawn owner actually supplied.
-  assert.deepEqual(readProcessCommand(hello.pid)?.argv, ["synthetic-node", "-e", payload, "--", ...args]);
+  assert.deepEqual(readProcessCommand(hello.pid)?.argv, [argv0, "-e", payload, "--", ...args]);
   assert.equal(inner.processIds().includes(hello.pid), false, "explicit child leaves the inner Job");
   escaped.send({ sample: "JSON IPC" });
   const [echo] = await once(escaped, "message");

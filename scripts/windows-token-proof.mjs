@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -91,22 +91,13 @@ if (!isMainThread) {
     try {
       const runtime = join(directory, "runtime.exe");
       copyFileSync(process.execPath, runtime);
-      const dist = join(directory, "dist");
-      mkdirSync(dist);
-      for (const name of ["windows-token", "native", "native-error", "native-load-error", "errors"]) {
-        copyFileSync(new URL(`../dist/${name}.js`, import.meta.url), join(dist, `${name}.js`));
-      }
-      cpSync(new URL("../package.json", import.meta.url), join(directory, "package.json"));
-      const scripts = join(directory, "scripts");
-      mkdirSync(scripts);
-      copyFileSync(fileURLToPath(new URL(import.meta.url)), join(scripts, "windows-token-proof.mjs"));
-      copyFileSync(fileURLToPath(new URL("./native-targets.mjs", import.meta.url)), join(scripts, "native-targets.mjs"));
-      copyFileSync(fileURLToPath(new URL("./remove-proof-directory.mjs", import.meta.url)), join(scripts, "remove-proof-directory.mjs"));
+      const { stageWindowsTokenProof } = await import("./stage-windows-token-proof.mjs");
+      const proof = stageWindowsTokenProof(directory);
       const packagePath = join(directory, "node_modules", target.package);
       cpSync(nativePackageDirectory(target), packagePath, { recursive: true });
       let expected;
       try {
-        expected = execFileSync(fixture, [runtime, join(scripts, "windows-token-proof.mjs"), directory, process.versions.bun ? "bun" : "node"], {
+        expected = execFileSync(fixture, [runtime, proof, directory, process.versions.bun ? "bun" : "node"], {
           encoding: "utf8", timeout: 35_000,
         }).trim();
       } catch (error) {

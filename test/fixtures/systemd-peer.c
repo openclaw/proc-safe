@@ -13,6 +13,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+_Static_assert(_Generic(&sd_bus_error_free, void (*)(sd_bus_error *): 1, default: 0),
+               "the native error destructor must use libsystemd's void return ABI");
+
 struct state { uint32_t count; };
 static int no_auto_start(sd_bus_message *message, void *userdata, sd_bus_error *error) {
     (void)userdata; (void)error;
@@ -32,6 +35,15 @@ static int property(sd_bus *bus, const char *path, const char *interface, const 
     if (!strcmp(name, "Big")) return sd_bus_message_append(reply, "t", UINT64_MAX);
     if (!strcmp(name, "Flag")) return sd_bus_message_append(reply, "b", 1);
     if (!strcmp(name, "Strings")) return sd_bus_message_append(reply, "as", 2, "", "two");
+    if (!strcmp(name, "Paths")) return sd_bus_message_append(reply, "ao", 2, "/", "/fixture");
+    if (!strcmp(name, "Unsigneds")) return sd_bus_message_append(reply, "au", 2, (uint32_t)0, UINT32_MAX);
+    if (!strcmp(name, "Signeds")) return sd_bus_message_append(reply, "ai", 2, INT32_MIN, INT32_MAX);
+    if (!strcmp(name, "Bigs")) return sd_bus_message_append(reply, "at", 2, (uint64_t)0, UINT64_MAX);
+    if (!strcmp(name, "Flags")) return sd_bus_message_append(reply, "ab", 2, 0, 1);
+    if (!strcmp(name, "Conditions")) return sd_bus_message_append(reply, "a(sb)", 2, "", 0, "condition", 1);
+    if (!strcmp(name, "Processes")) return sd_bus_message_append(reply, "a(sus)", 2, "unit", UINT32_MAX, "process", "other", (uint32_t)1, "");
+    if (!strcmp(name, "ExecRecord")) return sd_bus_message_append(reply, "(sasbttttuii)",
+        "/fixture", 0, 1, (uint64_t)0, (uint64_t)1, (uint64_t)2, UINT64_MAX, UINT32_MAX, INT32_MAX, INT32_MIN);
     if (!strcmp(name, "Condition")) return sd_bus_message_append(reply, "(sb)", "condition", 1);
     if (!strcmp(name, "Process")) return sd_bus_message_append(reply, "(sus)", "unit", UINT32_MAX, "process");
     if (!strcmp(name, "Exec")) return sd_bus_message_append(reply, "a(sasbttttuii)", 1,
@@ -57,6 +69,7 @@ static int method(sd_bus_message *m, void *userdata, sd_bus_error *error) {
     if (!strcmp(name, "Nothing")) return sd_bus_reply_method_return(m, "");
     if (!strcmp(name, "Big")) return sd_bus_reply_method_return(m, "t", UINT64_MAX);
     if (!strcmp(name, "Deny")) return sd_bus_error_set_const(error, SD_BUS_ERROR_ACCESS_DENIED, "denied");
+    if (!strcmp(name, "TimedOut")) return sd_bus_error_set_const(error, "org.freedesktop.DBus.Error.TimedOut", "timed out");
     if (!strcmp(name, "Missing")) return sd_bus_error_set_const(error, "org.freedesktop.systemd1.NoSuchUnit", "missing");
     if (!strcmp(name, "Large")) { char value[2048]; memset(value, 'x', sizeof(value) - 1); value[sizeof(value) - 1] = 0; return sd_bus_reply_method_return(m, "s", value); }
     if (!strcmp(name, "Scalars")) {
@@ -77,6 +90,14 @@ static const sd_bus_vtable vtable[] = {
     SD_BUS_PROPERTY("Big", "t", property, 0, 0),
     SD_BUS_PROPERTY("Flag", "b", property, 0, 0),
     SD_BUS_PROPERTY("Strings", "as", property, 0, 0),
+    SD_BUS_PROPERTY("Paths", "ao", property, 0, 0),
+    SD_BUS_PROPERTY("Unsigneds", "au", property, 0, 0),
+    SD_BUS_PROPERTY("Signeds", "ai", property, 0, 0),
+    SD_BUS_PROPERTY("Bigs", "at", property, 0, 0),
+    SD_BUS_PROPERTY("Flags", "ab", property, 0, 0),
+    SD_BUS_PROPERTY("Conditions", "a(sb)", property, 0, 0),
+    SD_BUS_PROPERTY("Processes", "a(sus)", property, 0, 0),
+    SD_BUS_PROPERTY("ExecRecord", "(sasbttttuii)", property, 0, 0),
     SD_BUS_PROPERTY("Condition", "(sb)", property, 0, 0),
     SD_BUS_PROPERTY("Process", "(sus)", property, 0, 0),
     SD_BUS_PROPERTY("Exec", "a(sasbttttuii)", property, 0, 0),
@@ -88,6 +109,7 @@ static const sd_bus_vtable vtable[] = {
     SD_BUS_METHOD("Nothing", "", "", method, 0),
     SD_BUS_METHOD("Big", "", "t", method, 0),
     SD_BUS_METHOD("Deny", "", "", method, 0),
+    SD_BUS_METHOD("TimedOut", "", "", method, 0),
     SD_BUS_METHOD("Missing", "", "", method, 0),
     SD_BUS_METHOD("Large", "", "s", method, 0),
     SD_BUS_METHOD("Scalars", "souitb", "b", method, 0),

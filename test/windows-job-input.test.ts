@@ -42,6 +42,27 @@ test("empty and non-Buffer inputs fail before reaching native code, without echo
   expect(mocks.child.writeStdin).not.toHaveBeenCalled();
 });
 
+test("stdin uses the Buffer's actual view and byte length", () => {
+  const child = WindowsJob.create().spawn({ ...options, stdin: "pipe" });
+  const invalid = expect.objectContaining({ code: "invalid-argument" });
+  const empty = Object.defineProperty(Buffer.alloc(0), "length", { value: 1 });
+  const throwingChain = Object.setPrototypeOf(new Uint8Array(1), new Proxy({}, {
+    getPrototypeOf() { throw new Error("unexpected prototype"); },
+  }));
+  for (const bytes of [Object.create(Buffer.prototype), Object.setPrototypeOf(new Uint16Array(1), Buffer.prototype), throwingChain, empty]) {
+    expect(() => child.writeStdin(bytes)).toThrow(invalid);
+  }
+  expect(mocks.child.writeStdin).not.toHaveBeenCalled();
+  const bytes = Buffer.from([42]);
+  Object.defineProperties(bytes, {
+    length: { get() { throw new Error("shadowed length"); } },
+    byteLength: { get() { throw new Error("shadowed byte length"); } },
+  });
+  mocks.child.writeStdin.mockReturnValueOnce(1);
+  expect(child.writeStdin(bytes)).toBe(1);
+  expect(mocks.child.writeStdin.mock.calls[0]?.[0] === bytes).toBe(true);
+});
+
 test("closed child rejects further input operations", () => {
   const child = WindowsJob.create().spawn({ ...options, stdin: "pipe" });
   child.close(); child.close();

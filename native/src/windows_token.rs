@@ -7,7 +7,7 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, GetLastError, LocalFree},
+    Foundation::{ERROR_ACCESS_DENIED, GetLastError, LocalFree},
     Security::{
         Authorization::ConvertSidToStringSidW, GetTokenInformation, IsValidSid,
         TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY, TokenAppContainerSid, TokenIsAppContainer,
@@ -25,6 +25,13 @@ fn win_error(operation: &str) -> napi::Error {
         },
         format!("{operation} failed (Win32 {code})"),
     )
+}
+
+fn app_container_flag(returned: u32, value: u32) -> Result<bool> {
+    if returned != size_of::<u32>() as u32 {
+        return Err(failure("layout-mismatch", "invalid AppContainer flag"));
+    }
+    Ok(value != 0)
 }
 
 #[napi]
@@ -48,36 +55,19 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     {
         return Err(win_error("GetTokenInformation(TokenIsAppContainer)"));
     }
-    if returned != size_of::<u32>() as u32 || contained > 1 {
-        return Err(failure("layout-mismatch", "invalid AppContainer flag"));
-    }
-    if contained == 0 {
+    if !app_container_flag(returned, contained)? {
         return Ok(None);
     }
 
-    let mut length = 0;
-    if unsafe {
-        GetTokenInformation(
-            token.as_raw_handle(),
-            TokenAppContainerSid,
-            null_mut(),
-            0,
-            &mut length,
-        )
-    } != 0
-        || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER
-    {
-        return Err(win_error("GetTokenInformation(TokenAppContainerSid) size"));
-    }
-    if (length as usize) < size_of::<TOKEN_APPCONTAINER_INFORMATION>() || length > 65536 {
-        return Err(failure(
-            "layout-mismatch",
-            "invalid AppContainer token size",
-        ));
-    }
+    let capacity = crate::windows_sid::information_size(
+        token.as_raw_handle(),
+        TokenAppContainerSid,
+        size_of::<TOKEN_APPCONTAINER_INFORMATION>(),
+        "TokenAppContainerSid",
+    )?;
     // Word alignment covers the pointer in TOKEN_APPCONTAINER_INFORMATION.
-    let mut storage = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
-    let capacity = length;
+    let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
+    let mut length = 0;
     if unsafe {
         GetTokenInformation(
             token.as_raw_handle(),
@@ -102,16 +92,8 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     let offset = (information.TokenAppContainer as usize)
         .checked_sub(bytes.as_ptr() as usize)
         .ok_or_else(|| failure("layout-mismatch", "AppContainer SID outside token buffer"))?;
-    if offset < size_of::<TOKEN_APPCONTAINER_INFORMATION>() || offset % 4 != 0 {
-        return Err(failure("layout-mismatch", "misplaced AppContainer SID"));
-    }
-    let header = bytes
-        .get(offset..offset.saturating_add(8))
-        .ok_or_else(|| failure("layout-mismatch", "truncated AppContainer SID"))?;
-    let sid_length = 8 + usize::from(header[1]) * 4;
-    if header[0] != 1
-        || header[1] > 15
-        || offset.saturating_add(sid_length) > bytes.len()
+    if crate::windows_sid::token_sid(bytes, offset, size_of::<TOKEN_APPCONTAINER_INFORMATION>())
+        .is_none()
         || unsafe { IsValidSid(information.TokenAppContainer) } == 0
     {
         return Err(failure("layout-mismatch", "invalid AppContainer SID"));
@@ -119,6 +101,17 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     let mut text = null_mut();
     if unsafe { ConvertSidToStringSidW(information.TokenAppContainer, &mut text) } == 0 {
         return Err(win_error("ConvertSidToStringSidW"));
+    }
+    unsafe { take_sid_string(text) }.map(Some)
+}
+
+// A non-null result is the UTF-16 string allocated by ConvertSidToStringSidW.
+unsafe fn take_sid_string(text: *mut u16) -> Result<String> {
+    if text.is_null() {
+        return Err(failure(
+            "layout-mismatch",
+            "missing AppContainer SID string",
+        ));
     }
     // Windows SID strings are bounded by the 15-subauthority binary format.
     let mut chars = 0;
@@ -137,5 +130,26 @@ pub fn read_current_app_container_sid() -> Result<Option<String>> {
     unsafe {
         LocalFree(text.cast());
     }
-    result.map(Some)
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{app_container_flag, take_sid_string};
+
+    #[test]
+    fn missing_converted_sid_is_a_layout_error() {
+        let error = unsafe { take_sid_string(std::ptr::null_mut()) }.unwrap_err();
+        assert!(error.reason.starts_with("layout-mismatch:"));
+    }
+
+    #[test]
+    fn every_nonzero_dword_indicates_an_app_container() {
+        for value in [0, 1, 2, u32::MAX] {
+            assert_eq!(app_container_flag(4, value).unwrap(), value != 0);
+            for invalid in [0, 3, 5] {
+                assert!(app_container_flag(invalid, value).is_err());
+            }
+        }
+    }
 }

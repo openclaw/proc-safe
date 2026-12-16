@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 
+export function assertBirthOrder(parent, child, platform = process.platform) {
+  const key = ["linux", "freebsd"].includes(platform) ? "startTimeSinceBootMicros" : "startTimeMicros";
+  const parentBirth = parent[key];
+  const childBirth = child[key];
+  assert.ok(Number.isSafeInteger(parentBirth) && parentBirth >= 0);
+  assert.ok(Number.isSafeInteger(childBirth) && childBirth >= 0);
+  assert.ok(parentBirth <= childBirth, `parent birth exceeds child birth on ${key}`);
+}
+
 export function assertDefaultAncestry(ancestry, pid) {
   assert.ok(ancestry !== null);
   assert.ok(Array.isArray(ancestry.chain) && ancestry.chain.length > 0 && ancestry.chain.length <= 32);

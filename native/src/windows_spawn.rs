@@ -1,5 +1,25 @@
 // A separate executable leaves Node's caller-owned pipes and IPC channel untouched.
 // It changes process placement only; it never interprets or relays their bytes.
+#[cfg(any(windows, test))]
+fn join_arguments(arguments: impl Iterator<Item = Vec<u16>>) -> Vec<u16> {
+    let mut command = Vec::new();
+    for (index, argument) in arguments.enumerate() {
+        if index != 0 {
+            command.push(b' ' as u16);
+        }
+        command.extend(argument);
+    }
+    command.push(0);
+    command
+}
+
+#[test]
+fn verbatim_separators_include_empty_arguments() {
+    let arguments = ["", "", "x", ""].map(|s| s.encode_utf16().collect());
+    let expected: Vec<_> = "  x \0".encode_utf16().collect();
+    assert_eq!(join_arguments(arguments.into_iter()), expected);
+}
+
 #[cfg(not(windows))]
 fn main() {}
 
@@ -58,6 +78,45 @@ mod windows {
         output
     }
 
+    fn quoted_argv0(value: &OsStr) -> Vec<u16> {
+        let quote = b'"' as u16;
+        // The CRT copies backslashes literally in the program-name field.
+        // Preserve the existing encoding for aliases containing a literal quote.
+        if value.encode_wide().any(|unit| unit == quote) {
+            return quoted(value);
+        }
+        std::iter::once(quote)
+            .chain(value.encode_wide())
+            .chain(Some(quote))
+            .collect()
+    }
+
+    fn startup_handles(startup: &STARTUPINFOW) -> Vec<HANDLE> {
+        let mut handles = Vec::new();
+        // Without this flag the fields can hold a hotkey or a monitor.
+        if startup.dwFlags & STARTF_USESTDHANDLES != 0 {
+            for handle in [startup.hStdInput, startup.hStdOutput, startup.hStdError] {
+                if valid(handle) && !handles.contains(&handle) {
+                    handles.push(handle);
+                }
+            }
+        }
+        handles
+    }
+
+    #[test]
+    fn only_flagged_standard_handles_enter_the_allowlist() {
+        let mut startup: STARTUPINFOW = unsafe { zeroed() };
+        startup.hStdInput = 0x1234usize as HANDLE;
+        startup.hStdOutput = 0x1234usize as HANDLE;
+        startup.hStdError = INVALID_HANDLE_VALUE;
+        assert!(startup_handles(&startup).is_empty());
+        startup.dwFlags = STARTF_USEHOTKEY;
+        assert!(startup_handles(&startup).is_empty());
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        assert_eq!(startup_handles(&startup), [startup.hStdInput]);
+    }
+
     pub fn run() -> io::Result<u32> {
         let mut args = std::env::args_os().skip(1);
         let mode = args
@@ -72,34 +131,26 @@ mod windows {
         let executable = args
             .next()
             .ok_or_else(|| io::Error::other("missing executable"))?;
-        let mut command = Vec::new();
-        for arg in std::iter::once(argv0).chain(args) {
-            if !command.is_empty() {
-                command.push(b' ' as u16);
-            }
-            command.extend(if mode == "verbatim" {
+        let first = if mode == "verbatim" {
+            argv0.encode_wide().collect()
+        } else {
+            quoted_argv0(&argv0)
+        };
+        let arguments = std::iter::once(first).chain(args.map(|arg| {
+            if mode == "verbatim" {
                 arg.encode_wide().collect()
             } else {
                 quoted(&arg)
-            });
-        }
-        command.push(0);
+            }
+        }));
+        let mut command = super::join_arguments(arguments);
         let executable = wide(&executable);
         let mut inherited_startup: STARTUPINFOW = unsafe { zeroed() };
         unsafe {
             GetStartupInfoW(&mut inherited_startup);
         }
-        let mut handles = Vec::new();
+        let mut handles = startup_handles(&inherited_startup);
         let mut descriptors = Vec::new();
-        for handle in [
-            inherited_startup.hStdInput,
-            inherited_startup.hStdOutput,
-            inherited_startup.hStdError,
-        ] {
-            if valid(handle) && !handles.contains(&handle) {
-                handles.push(handle);
-            }
-        }
         // libuv's public stdio contract is encoded in the child's CRT startup table:
         // u32 count, count flag bytes, then count unaligned HANDLE values. Preserve
         // the exact table so fd 3+ (including NODE_CHANNEL_FD) keep their identities.

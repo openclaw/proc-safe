@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
-import { getNativeBinding, validatePid } from "./native.js";
+import { getNativeIdentityReader, validatePid } from "./native.js";
+import { readOption } from "./options.js";
 import { walkProcessAncestry } from "./identity-ancestry.js";
 
 export type ProcessIdentity = {
@@ -25,12 +26,11 @@ function platformSupported(): boolean {
     && ["x64", "arm64"].includes(process.arch);
 }
 
-/** null means no kernel object exists; retained exited objects still have an identity. */
+/** null means no process has this PID; retained exited processes still have an identity. */
 export function readProcessIdentity(pid: number): ProcessIdentity | null {
   validatePid(pid);
   if (!platformSupported()) throw new ProcSafeError("unsupported-platform", "process identity is unsupported on this platform");
-  const query = getNativeBinding()?.readProcessIdentity;
-  if (!query) throw new ProcSafeError("helper-unavailable", "native process identity is unavailable");
+  const query = getNativeIdentityReader();
   try {
     const result = query(pid);
     return result === null ? null : Object.freeze(result);
@@ -39,20 +39,25 @@ export function readProcessIdentity(pid: number): ProcessIdentity | null {
 
 /** Self first; unknown parents end a partial chain, but an unknown starting identity throws. */
 export function readProcessAncestry(pid: number, options?: { maxDepth?: number; throughPid?: number }): ProcessAncestry | null {
-  if (pid <= 1) {
+  if (typeof pid === "number" && pid <= 1) {
     throw new ProcSafeError("invalid-argument", "ancestry requires a PID greater than 1", { details: { reason: "init-process" } });
   }
   validatePid(pid);
-  const maxDepth = options?.maxDepth ?? 32;
+  const maxDepth = readOption(options, "maxDepth") ?? 32;
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 1) {
     throw new ProcSafeError("invalid-argument", "maxDepth must be a positive safe integer");
   }
-  if (options?.throughPid !== undefined) validatePid(options.throughPid);
+  const throughPid = readOption(options, "throughPid");
+  if (throughPid !== undefined) validatePid(throughPid);
   const self = readProcessIdentity(pid);
-  return self === null ? null : walkProcessAncestry(self, maxDepth, options?.throughPid, readProcessIdentity);
+  return self === null ? null : walkProcessAncestry(self, maxDepth, throughPid, readProcessIdentity);
 }
 
 export function isSupported(): boolean {
-  try { return platformSupported() && typeof getNativeBinding()?.readProcessIdentity === "function"; }
+  try {
+    if (!platformSupported()) return false;
+    getNativeIdentityReader();
+    return true;
+  }
   catch { return false; }
 }

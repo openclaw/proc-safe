@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHook } from "node:async_hooks";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { setTimeout as delay } from "node:timers/promises";
 import { SystemdBus, isSupported } from "../dist/systemd.js";
@@ -11,6 +12,11 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
   const options = { timeoutMs: 2000 };
   same(isSupported(), true);
   await fails(() => SystemdBus.connectPrivatePeer(stalledAddress, { timeoutMs: 25 }), "timeout");
+  await fails(() => SystemdBus.connectPrivatePeer(fixtureAddress, { timeoutMs: Number.MIN_VALUE }), "timeout");
+  await fails(async () => {
+    const alias = await SystemdBus.connectPrivatePeer(fixtureAddress.replace(/\ufffd$/, "\ud800"), options);
+    await alias.close();
+  }, "invalid-argument");
   const bus = await SystemdBus.connectPrivatePeer(fixtureAddress, options);
   same(bus.peer, { pid: fixturePid, uid: process.geteuid() });
   same(Object.isFrozen(bus) && Object.isFrozen(bus.peer), true);
@@ -20,10 +26,40 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
       ["Text", "s", "fixture"], ["Path", "o", "/fixture"], ["Unsigned", "u", 4294967295],
       ["Signed", "i", -2147483648], ["Big", "t", 18446744073709551615n], ["Flag", "b", true],
       ["Strings", "as", ["", "two"]], ["Condition", "(sb)", ["condition", true]],
+      ["Paths", "ao", ["/", "/fixture"]],
+      ["Unsigneds", "au", [0, 4294967295]],
+      ["Signeds", "ai", [-2147483648, 2147483647]],
+      ["Bigs", "at", [0n, 18446744073709551615n]],
+      ["Flags", "ab", [false, true]],
+      ["Conditions", "a(sb)", [["", false], ["condition", true]]],
+      ["Processes", "a(sus)", [["unit", 4294967295, "process"], ["other", 1, ""]]],
+      ["ExecRecord", "(sasbttttuii)", ["/fixture", [], true, 0n, 1n, 2n, 18446744073709551615n, 4294967295, 2147483647, -2147483648]],
       ["Process", "(sus)", ["unit", 4294967295, "process"]],
       ["Exec", "a(sasbttttuii)", [["/fixture", ["a", "b"], false, 1n, 2n, 3n, 18446744073709551615n, 4294967295, -2147483648, 2147483647]]],
     ]) same(await bus.getProperty(at(name), signature, options), expected);
-    same(await bus.call(at("Echo"), [{ type: "s", value: "echo" }], options), ["echo"]);
+    await fails(() => bus.call(at("Increment"), [], { timeoutMs: 0.0000001 }), "timeout");
+    await fails(() => bus.getProperty(at("Text"), "s", { timeoutMs: Number.MIN_VALUE }), "timeout");
+    same(await bus.call(at("Count"), [], options), [0]);
+    let targetReads = 0;
+    let timeoutReads = 0;
+    const echoTarget = { ...at("Echo"), get member() { return ++targetReads === 1 ? "Echo" : "Nothing"; } };
+    const callOptions = { get timeoutMs() { return ++timeoutReads === 1 ? 2000 : 0; } };
+    same(await bus.call(echoTarget, [{ type: "s", value: "echo" }], callOptions), ["echo"]);
+    same([targetReads, timeoutReads], [1, 1]);
+    let argumentReads = 0;
+    same(await bus.call(at("Echo"), [{ type: "s", get value() { return ++argumentReads === 1 ? "first" : "changed"; } }], options), ["first"]);
+    same(argumentReads, 1);
+    const lateGetter = () => { throw new Error("unexpected getter after invalid input"); };
+    await fails(() => bus.call({ path: "", get interface() { return lateGetter(); }, member: "Echo" }, [], options), "invalid-argument");
+    await fails(() => bus.call(at("Echo"), [{ type: "unknown", get value() { return lateGetter(); } }], options), "invalid-argument");
+    const growing = [{ type: "s", get value() { growing.push({ type: "s", value: "extra" }); return "one"; } }];
+    same(await bus.call(at("Echo"), growing, options), ["one"]);
+    await fails(() => bus.call(at("Echo"), new Array(1), options), "invalid-argument");
+    for (const length of [-1, 0.5, NaN, Infinity, 0x100000000, "0", { valueOf: lateGetter }]) {
+      const args = new Proxy([], { get: (_, key) => key === "length" ? length : lateGetter() });
+      await fails(() => bus.call(at("Increment"), args, options), "invalid-argument");
+    }
+    same(await bus.call(at("Count"), [], options), [0]);
     same(await bus.call(at("Big"), [], options), [18446744073709551615n]);
     same(await bus.call(at("Nothing"), [], options), []);
     same(await bus.call(at("Scalars"), [
@@ -33,11 +69,15 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     await assert.rejects(() => bus.call(at("Deny"), [], options), e => e instanceof ProcSafeError
       && e.code === "access-denied" && e.details?.reason === undefined
       && e.details?.dbusErrorName === "org.freedesktop.DBus.Error.AccessDenied"); passed++;
+    await assert.rejects(() => bus.call(at("TimedOut"), [], options), e => e instanceof ProcSafeError
+      && e.code === "timeout" && e.details?.dbusErrorName === "org.freedesktop.DBus.Error.TimedOut"); passed++;
     await assert.rejects(() => bus.call(at("Missing"), [], options), e => e.details?.dbusErrorName === "org.freedesktop.systemd1.NoSuchUnit"); passed++;
     await fails(() => bus.getProperty(at("Text"), "u", options), "layout-mismatch");
     await fails(() => bus.call(at("Large"), [], { ...options, replyBudgetBytes: 32 }), "incomplete");
     await fails(() => bus.getProperty(at("Exec"), "a(sasbttttuii)", { ...options, replyBudgetBytes: 32 }), "incomplete");
     // The wire remains usable after a property, remote error, or decode-budget failure.
+    await fails(() => bus.call(at("Echo"), [{ type: "s", value: "\udfff" }], options), "invalid-argument");
+    same(await bus.call(at("Echo"), [{ type: "s", value: "\ufffd\u{1f642}" }], options), ["\ufffd\u{1f642}"]);
     same(await bus.call(at("Echo"), [{ type: "s", value: "alive" }], options), ["alive"]);
     let timerRan = false;
     const pending = bus.call(at("Delay"), [{ type: "u", value: 150 }], options);
@@ -50,8 +90,22 @@ export async function prove({ fixtureAddress, fixturePid, stalledAddress, manage
     await delay(120);
     same(await bus.call(at("Echo"), [{ type: "s", value: "after timeout" }], options), ["after timeout"]);
     const final = bus.call(at("Delay"), [{ type: "u", value: 40 }], options);
-    const closing = bus.close();
-    same(bus.close(), closing);
+    let closing;
+    if (process.versions.bun) {
+      closing = bus.close();
+    } else {
+      let nested;
+      const hook = createHook({ init(_id, type) {
+        if (type === "PROMISE") {
+          hook.disable();
+          nested = bus[Symbol.asyncDispose]();
+        }
+      } });
+      hook.enable();
+      try { closing = bus.close(); } finally { hook.disable(); }
+      assert.strictEqual(nested, closing); passed++;
+    }
+    assert.strictEqual(bus.close(), closing); passed++;
     await fails(() => bus.call(at("Echo"), [], options), "operation-failed");
     same(await final, ["delayed"]); await closing;
     await bus[Symbol.asyncDispose](); passed++;

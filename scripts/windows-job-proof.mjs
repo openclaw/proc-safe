@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertLifetimeOpenDenied } from "./windows-pin-proof-assertions.mjs";
 import { installPinTestBinding } from "./windows-pin-test-binding.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { spawn, execFileSync } from "node:child_process";
@@ -397,11 +398,14 @@ async function operations() {
   const verified = PinnedProcess.open(process.pid, { expect: { imagePath: self.imagePath, startTimeMicros: self.identity.startTimeMicros } });
   verified.close(); self.close(); self.close();
   assert.throws(() => self.identity, e => e.code === "invalid-argument");
-  const name = `Local\\proc-safe-${process.pid}-${isMainThread ? "main" : "worker"}-${Date.now()}`;
+  const name = `Local\\proc-safe-${process.pid}-${isMainThread ? "main" : "worker"}-${Date.now()}-\ufffd`;
   assert.equal(WindowsJob.open(name), null);
   const job = WindowsJob.create({ name });
   assert.ok(Object.isFrozen(job));
   assert.throws(() => WindowsJob.create({ name }), e => e.code === "operation-failed");
+  const malformed = name.slice(0, -1) + "\ud800";
+  assert.throws(() => WindowsJob.open(malformed), e => e.code === "invalid-argument");
+  assert.throws(() => WindowsJob.create({ name: malformed }), e => e.code === "invalid-argument");
   const peer = WindowsJob.open(name);
   assert.deepEqual(peer.processIds(), []);
   assert.deepEqual(job.accounting(), { activeProcesses: 0, totalProcesses: 0, terminatedProcesses: 0 });
@@ -524,7 +528,7 @@ async function deniedAccess() {
     assert.equal(observer.access, "observe");
     assert.equal(observer.identity.exited, false);
     assert.ok(observer.imagePath.endsWith("proc-safe-job-fixture.exe"));
-    assert.throws(() => openPinWithoutDebug(target.pid, "lifetime-owner"), e => e instanceof ProcSafeError && e.code === "access-denied");
+    assertLifetimeOpenDenied(openPinWithoutDebug, target.pid, ProcSafeError);
     // A second helper call must work after the error path reverted impersonation.
     const again = openPinWithoutDebug(target.pid, "observe");
     assert.ok(again);

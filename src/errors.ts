@@ -1,3 +1,5 @@
+import { registerProcSafeError } from "./error-instance.js";
+
 export type ProcSafeErrorCode =
   | "unsupported-platform" | "helper-unavailable" | "access-denied"
   | "layout-mismatch" | "timeout" | "incomplete" | "invalid-argument" | "operation-failed";
@@ -12,5 +14,6 @@ export class ProcSafeError extends Error {
     this.name = "ProcSafeError";
     this.code = code;
     this.details = options.details;
+    registerProcSafeError(this);
   }
 }

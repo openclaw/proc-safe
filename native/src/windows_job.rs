@@ -1,6 +1,9 @@
 use crate::{
     error::failure,
-    identity::{ProcessIdentity, windows::read_handle},
+    identity::{
+        ProcessIdentity,
+        windows::{read_handle, read_handle_with},
+    },
 };
 use napi::{Result, bindgen_prelude::Buffer};
 use napi_derive::napi;
@@ -120,11 +123,22 @@ fn wide(value: &str) -> Result<Vec<u16>> {
 struct Handle(Option<HANDLE>);
 impl Handle {
     fn new(raw: HANDLE, operation: &str) -> Result<Self> {
+        Self::from_output(raw).ok_or_else(|| win_error(operation))
+    }
+    fn from_output(raw: HANDLE) -> Option<Self> {
         if raw.is_null() || raw == INVALID_HANDLE_VALUE {
-            Err(win_error(operation))
+            None
         } else {
-            Ok(Self(Some(raw)))
+            Some(Self(Some(raw)))
         }
+    }
+    fn from_distinct_outputs(first: HANDLE, second: HANDLE) -> (Option<Self>, Option<Self>) {
+        let other = if first == second {
+            None
+        } else {
+            Self::from_output(second)
+        };
+        (Self::from_output(first), other)
     }
     fn get(&self) -> Result<HANDLE> {
         self.0
@@ -145,12 +159,35 @@ impl Drop for Handle {
     }
 }
 
-fn live(handle: HANDLE) -> Result<()> {
+fn process_exited(handle: HANDLE) -> Result<bool> {
     match unsafe { WaitForSingleObject(handle, 0) } {
-        WAIT_TIMEOUT => Ok(()),
-        WAIT_OBJECT_0 => Err(failure("operation-failed", "pinned process has exited")),
+        WAIT_TIMEOUT => Ok(false),
+        WAIT_OBJECT_0 => Ok(true),
         _ => Err(win_error("WaitForSingleObject")),
     }
+}
+
+fn failed_lifetime_rollback(poll_owner: impl FnOnce() -> u32) -> Result<()> {
+    // Capture DuplicateHandle's thread-local error before checking whether the owner exited.
+    let mut error = win_error("DuplicateHandle(close remote job after failed admission)");
+    match poll_owner() {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_FAILED => {
+            let wait_code = unsafe { GetLastError() };
+            error.reason.push_str(&format!(
+                "; WaitForSingleObject(owner) failed (Win32 {wait_code})"
+            ));
+            Err(error)
+        }
+        _ => Err(error),
+    }
+}
+
+fn live(handle: HANDLE) -> Result<()> {
+    if process_exited(handle)? {
+        return Err(failure("operation-failed", "pinned process has exited"));
+    }
+    Ok(())
 }
 
 #[napi]
@@ -182,6 +219,12 @@ impl PinAccess {
             Self::Observe => "observe",
             Self::LifetimeOwner => "lifetime-owner",
             Self::JobMember => "job-member",
+        }
+    }
+    fn identity(self, pid: u32, handle: HANDLE) -> Result<ProcessIdentity> {
+        match self {
+            Self::LifetimeOwner => read_handle_with(pid, handle, process_exited),
+            Self::Observe | Self::JobMember => read_handle(pid, handle),
         }
     }
     fn mask(self) -> u32 {
@@ -384,7 +427,7 @@ pub fn open_pinned_process(
         return Ok(None);
     }
     let handle = Handle::new(raw, "OpenProcess")?;
-    let identity = read_handle(pid, handle.get()?)?;
+    let identity = access.identity(pid, handle.get()?)?;
     let mut image = vec![0u16; 32768];
     let mut length = image.len() as u32;
     if unsafe { QueryFullProcessImageNameW(handle.get()?, 0, image.as_mut_ptr(), &mut length) } == 0
@@ -421,7 +464,7 @@ impl NativePinnedProcess {
     }
     #[napi(getter)]
     pub fn identity(&self) -> Result<ProcessIdentity> {
-        read_handle(self.pid, self.handle.get()?)
+        self.access.identity(self.pid, self.handle.get()?)
     }
     #[napi(getter)]
     pub fn image_path(&self) -> Result<String> {
@@ -484,11 +527,8 @@ impl NativePinnedProcess {
             } != 0
             {
                 Handle::new(rollback, "DuplicateHandle(rollback)")?.close()?;
-            } else if unsafe { WaitForSingleObject(owner, 0) } != WAIT_OBJECT_0 {
-                // An exited owner already closed all its handles. Any other failure is uncertain.
-                return Err(win_error(
-                    "DuplicateHandle(close remote job after failed admission)",
-                ));
+            } else {
+                failed_lifetime_rollback(|| unsafe { WaitForSingleObject(owner, 0) })?;
             }
             return Err(error);
         }
@@ -713,8 +753,8 @@ impl NativeJob {
             lpSecurityDescriptor: null_mut(),
             bInheritHandle: 1,
         };
-        let (stdout, stdout_write) = pipe(&sa)?;
-        let (stderr, stderr_write) = pipe(&sa)?;
+        let (stdout, stdout_write) = output_pipe()?;
+        let (stderr, stderr_write) = output_pipe()?;
         let (stdin, stdin_write) = if pipe_stdin {
             let (reader, writer) = input_pipe(&sa)?;
             (reader, Some(writer))
@@ -807,14 +847,7 @@ impl NativeJob {
         if created == 0 {
             return Err(win_error("CreateProcessW(JOB_LIST)"));
         }
-        let process = Handle::new(info.hProcess, "CreateProcessW(process)")?;
-        let mut thread = Handle::new(info.hThread, "CreateProcessW(thread)")?;
-        if let Err(error) = thread.close() {
-            unsafe {
-                TerminateProcess(process.get()?, 1);
-            }
-            return Err(error);
-        }
+        let process = take_created_process(&info)?;
         drop(attributes_guard);
         Ok(NativeJobChild {
             process,
@@ -832,15 +865,55 @@ impl NativeJob {
     }
 }
 
-fn pipe(sa: &SECURITY_ATTRIBUTES) -> Result<(Handle, Handle)> {
+fn take_created_process(info: &PROCESS_INFORMATION) -> Result<Handle> {
+    // Adopt both distinct outputs before any early return can relinquish the record.
+    let (process, thread) = Handle::from_distinct_outputs(info.hProcess, info.hThread);
+    let process =
+        process.ok_or_else(|| failure("layout-mismatch", "missing created process handle"))?;
+    let finish = match thread {
+        Some(mut thread) => thread.close(),
+        None => Err(failure(
+            "layout-mismatch",
+            "missing or aliased created thread handle",
+        )),
+    };
+    let finish = finish.and_then(|()| {
+        if info.dwProcessId == 0 {
+            Err(failure("layout-mismatch", "missing created process PID"))
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = finish {
+        unsafe {
+            TerminateProcess(process.get()?, 1);
+        }
+        return Err(error);
+    }
+    Ok(process)
+}
+
+fn private_pipe() -> Result<(Handle, Handle)> {
     let mut read = null_mut();
     let mut write = null_mut();
-    if unsafe { CreatePipe(&mut read, &mut write, sa, 0) } == 0 {
+    if unsafe { CreatePipe(&mut read, &mut write, null(), 0) } == 0 {
         return Err(win_error("CreatePipe"));
     }
-    let read = Handle::new(read, "CreatePipe(read)")?;
-    let write = Handle::new(write, "CreatePipe(write)")?;
-    if unsafe { SetHandleInformation(read.get()?, HANDLE_FLAG_INHERIT, 0) } == 0 {
+    take_pipe_handles(read, write)
+}
+
+fn take_pipe_handles(read: HANDLE, write: HANDLE) -> Result<(Handle, Handle)> {
+    match Handle::from_distinct_outputs(read, write) {
+        (Some(read), Some(write)) => Ok((read, write)),
+        _ => Err(failure("layout-mismatch", "invalid CreatePipe handle pair")),
+    }
+}
+
+fn output_pipe() -> Result<(Handle, Handle)> {
+    // A concurrent launch with general inheritance must never receive the parent's reader.
+    let (read, write) = private_pipe()?;
+    if unsafe { SetHandleInformation(write.get()?, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0
+    {
         return Err(win_error("SetHandleInformation"));
     }
     Ok((read, write))
@@ -1125,6 +1198,72 @@ pub fn is_current_process_in_job() -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_process_output_releases_the_other_created_handle() {
+        let name = format!("proc-safe-spawn-output-{}", std::process::id());
+        let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+        let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
+        info.hThread = owner.handle.0.take().unwrap();
+        info.dwProcessId = 17;
+        let error = take_created_process(&info).err().unwrap();
+        assert!(error.reason.starts_with("layout-mismatch:"));
+        assert!(open_windows_job(name).unwrap().is_none());
+    }
+
+    #[test]
+    fn incomplete_pipe_outputs_release_each_acquired_handle() {
+        for case in ["missing-reader", "invalid-writer", "alias"] {
+            let name = format!("proc-safe-pipe-{case}-{}", std::process::id());
+            let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+            let acquired = owner.handle.0.take().unwrap();
+            let (read, write) = match case {
+                "missing-reader" => (null_mut(), acquired),
+                "invalid-writer" => (acquired, INVALID_HANDLE_VALUE),
+                _ => (acquired, acquired),
+            };
+            let error = take_pipe_handles(read, write).err().unwrap();
+            assert!(error.reason.starts_with("layout-mismatch:"));
+            assert!(open_windows_job(name).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn only_the_child_writer_becomes_inheritable() {
+        fn inherits(handle: &Handle) -> bool {
+            let mut flags = 0;
+            assert_ne!(
+                unsafe { GetHandleInformation(handle.get().unwrap(), &mut flags) },
+                0
+            );
+            flags & HANDLE_FLAG_INHERIT != 0
+        }
+        let (read, write) = private_pipe().unwrap();
+        assert!(!inherits(&read) && !inherits(&write));
+        let (read, write) = output_pipe().unwrap();
+        assert!(!inherits(&read) && inherits(&write));
+    }
+
+    #[test]
+    fn rollback_failure_preserves_the_duplication_error_across_the_owner_poll() {
+        for state in [WAIT_TIMEOUT, WAIT_FAILED, WAIT_OBJECT_0] {
+            unsafe { SetLastError(ERROR_ACCESS_DENIED) };
+            let result = failed_lifetime_rollback(|| {
+                unsafe { SetLastError(ERROR_INVALID_HANDLE) };
+                state
+            });
+            if state == WAIT_OBJECT_0 {
+                assert!(result.is_ok());
+            } else {
+                let reason = result.unwrap_err().reason;
+                assert!(reason.starts_with("access-denied: DuplicateHandle(close remote job after failed admission) failed (Win32 5)"));
+                assert_eq!(
+                    reason.contains("WaitForSingleObject(owner) failed (Win32 6)"),
+                    state == WAIT_FAILED
+                );
+            }
+        }
+    }
 
     #[test]
     fn breakaway_permission_is_explicit_and_never_silent() {

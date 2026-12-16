@@ -50,8 +50,9 @@ throw `invalid-argument` with `details: { reason: "init-process" }` before any n
 integer and defaults to 32. `maxDepth` counts the starting process.
 `throughPid`, when supplied, must be a valid
 PID and stops the walk after including that process. The chain is self-first and
-never reads PID 0 or 1. A parent born after its child is a reused PID
-and is excluded. `complete` is true only for `root`, `missing-parent`, `recycled-parent`,
+never reads PID 0 or 1. A later reported birth excludes a candidate parent.
+On Linux, equal boot-relative births require a second child observation that still
+matches the recorded birth and parent PID. `complete` is true only for `root`, `missing-parent`, `recycled-parent`,
 or `through-pid`; `cycle`, `max-depth`, and `unreadable-parent` are incomplete.
 Only failure to identify the starting process throws; a proven missing start returns
 `null`. Parent read failures preserve the observed chain with `unreadable-parent`.
@@ -69,6 +70,7 @@ function isSupported(): boolean;
 
 A zero resource-coalition ID or a proven missing process returns `null`. Missing private
 XPC symbols only omit the optional name; failure of the kernel observation throws.
+If libproc reports a missing coalition record while the kernel still identifies the process, the query throws `incomplete`. This can occur for an unreaped zombie.
 No service-membership policy is applied. Private XPC availability is not guaranteed.
 
 `@openclaw/proc-safe/reaper` exports [Linux child ownership and reaping](reaper.md):

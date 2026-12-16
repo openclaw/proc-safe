@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { readProcessAncestry } from "../dist/identity.js";
-import { ProcSafeError } from "../dist/errors.js";
+import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
+import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
 import { proveAncestryTransitions } from "./ancestry-transitions.mjs";
 import { assertDefaultAncestry } from "./ancestry-proof-assertions.mjs";
+import { inspectFixture } from "./inspection-fixture.mjs";
 
 export async function proveAncestry() {
   assert.equal(proveAncestryTransitions(), 25);
@@ -15,9 +15,9 @@ export async function proveAncestry() {
   assert.equal(self.complete, true);
   assert.equal(self.stoppedBy, "through-pid");
 
-  const child = spawn(process.execPath, ["-e", "console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "inherit"] });
-  try {
-    await once(child.stdout, "data");
+  const child = spawn(process.execPath, ["-e", "console.log(process.pid); process.stdin.resume()"], { stdio: ["pipe", "pipe", "inherit"] });
+  await inspectFixture(child, pid => {
+    assert.equal(pid, child.pid, "ancestry fixture did not report its own PID");
     const limited = readProcessAncestry(child.pid, { maxDepth: 1 });
     assert.deepEqual(limited.chain.map(identity => identity.pid), [child.pid]);
     assert.equal(limited.complete, false);
@@ -26,22 +26,17 @@ export async function proveAncestry() {
     assert.deepEqual(throughParent.chain.map(identity => identity.pid), [child.pid, process.pid]);
     assert.equal(throughParent.complete, true);
     assert.equal(throughParent.stoppedBy, "through-pid");
-    const throughSelf = readProcessAncestry(child.pid, { throughPid: child.pid });
+    let targetReads = 0;
+    const throughSelf = readProcessAncestry(child.pid, {
+      get throughPid() { return ++targetReads === 1 ? child.pid : process.pid; },
+    });
+    assert.equal(targetReads, 1);
     assert.deepEqual(throughSelf.chain.map(identity => identity.pid), [child.pid]);
     assert.equal(throughSelf.complete, true);
     assert.equal(throughSelf.stoppedBy, "through-pid");
-  } finally {
-    const closed = once(child, "close");
-    child.kill();
-    await closed;
-  }
-  // Outside every supported POSIX PID range; Windows never allocates this odd PID.
-  const gonePid = 0x7fffffff;
-  if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
-    assert.throws(() => readProcessAncestry(gonePid), error => error instanceof ProcSafeError
-      && error.code === "access-denied" && error.details?.reason === "visibility-policy");
-  } else {
-    assert.equal(readProcessAncestry(gonePid), null);
-  }
+  });
+  // The released child's numeric PID may already belong to another process.
+  assertUnallocatedPid(readProcessIdentity);
+  assertUnallocatedPid(readProcessAncestry);
   return { checks: 6, stoppedBy: full.stoppedBy };
 }

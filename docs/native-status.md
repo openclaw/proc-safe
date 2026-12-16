@@ -38,7 +38,9 @@ The root import stays lightweight; the first call loads the status module. The d
 attempts the same lazy load as a native operation unless `PROC_SAFE_NATIVE=off`. It never
 changes the configured mode or performs process mutations. Failed loads are reported even
 in `require` mode, without throwing. An invalid `PROC_SAFE_NATIVE` setting still throws
-`ProcSafeError` with code `invalid-argument`.
+`ProcSafeError` with code `invalid-argument`. A supplied `probe` value must be a boolean.
+Other values raise `invalid-argument`. A throwing `probe` getter raises `operation-failed`
+with the original cause. Both errors precede the native load.
 
 | Field | Meaning |
 |---|---|

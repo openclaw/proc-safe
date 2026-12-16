@@ -87,8 +87,8 @@ type SystemdArg =
 `SystemdSignature` accepts `s`, `o`, `u`, `i`, `t`, `b`, `(sb)`, `(sus)`,
 `(sasbttttuii)`, and arrays of each (`as`, `a(sus)`, etc.). The native layer
 validates the actual reply layout. Unsupported or incomplete reply layouts throw
-`"layout-mismatch"`; they never produce partial results. Arguments reject NUL
-strings, out-of-range integers, and unsigned 64-bit values outside bigint's wire range.
+`"layout-mismatch"`; they never produce partial results. Addresses, target fields and string arguments reject NUL and unpaired UTF-16 surrogates before native conversion.
+Arguments also reject out-of-range integers, and unsigned 64-bit values outside bigint's wire range.
 
 `SystemdValue` contains the corresponding scalar, readonly tuple, or typed array.
 `t` is always bigint. `(sb)` is `[string, boolean]`; `(sus)` is
@@ -122,7 +122,8 @@ Property reads and method calls accept `SystemdCallOptions`, which additionally
 allows a per-reply `replyBudgetBytes`.
 
 `timeoutMs` must be finite and positive. Its relative native monotonic deadline
-starts at submission and includes time waiting behind other requests. There is
+starts at submission and includes time waiting behind other requests. A positive
+timeout that rounds to zero nanoseconds expires immediately. There is
 no JavaScript clock-origin dependency, including across Workers. An expired
 queued operation is never dispatched. Timing out a dispatched operation cannot
 undo remote effects. A late JavaScript delivery does not change a completed
@@ -143,6 +144,10 @@ copied strings, scalars, and container counts, including empty strings; it is no
 a bound on libsystemd's receive buffer or a D-Bus wire-size measurement. Exceeding
 it throws `"incomplete"` and discards the entire result. It applies to properties
 and method replies; it is unused when connecting.
+
+If connection setup and cleanup both fail, the rejection preserves the setup error code,
+message and details. Its `cause` is an `AggregateError` containing the setup and close
+failures in that order.
 
 Connections are frozen objects. `close()` immediately rejects new submissions,
 drains already submitted native work, and then closes the bus through its native

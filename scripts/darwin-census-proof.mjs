@@ -11,9 +11,18 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { listProcesses } from "../dist/inspect.js";
 import { readProcessIdentity } from "../dist/identity.js";
 import { hostNativeTarget } from "./native-targets.mjs";
+import { unallocatedPid } from "./identity-proof-assertions.mjs";
 
 function observe({ pid, parentPid, state }) {
   assert.notEqual(process.geteuid(), 0, "foreign-owner proof needs a non-root observer");
+  if (state === "denied") {
+    assert.throws(() => readProcessIdentity(pid), error => error.code === "access-denied");
+    const rows = listProcesses({ timeoutMs: 5000, pids: [pid, process.pid] });
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows.find(row => row.pid === pid), { pid, owner: "unknown" });
+    assert.equal(rows.find(row => row.pid === process.pid).identity.pid, process.pid);
+    return;
+  }
   const rows = listProcesses({ timeoutMs: 5000 });
   assert.equal(new Set(rows.map(row => row.pid)).size, rows.length);
   assert.ok(rows.every(row => row.pid > 0 && row.command === undefined));
@@ -25,7 +34,16 @@ function observe({ pid, parentPid, state }) {
   assert.ok(rootIdentity, "the readable launchd kernel record must retain its identity");
   assert.deepEqual(root.identity, rootIdentity);
   assert.ok(root.state);
-  const selected = listProcesses({ timeoutMs: 5000, pids: [pid, pid] });
+  let selectionReads = 0;
+  let commandReads = 0;
+  const selected = listProcesses({
+    timeoutMs: 5000,
+    get pids() { return ++selectionReads === 1 ? [pid, pid] : [parentPid]; },
+    get includeCommand() { return ++commandReads !== 1; },
+  });
+  assert.equal(selectionReads, 1);
+  assert.equal(commandReads, 1);
+  assert.ok(selected.every(row => row.command === undefined));
   if (state === "gone") {
     assert.equal(readProcessIdentity(pid), null);
     assert.deepEqual(selected, []);
@@ -110,6 +128,8 @@ async function proveExiting(child, lines, pid) {
 if (!isMainThread) {
   observe(workerData);
   parentPort.postMessage("verified");
+} else if (process.argv[2] === "--denied-zombie") {
+  await proveBoth({ pid: Number(process.argv[3]), state: "denied" });
 } else {
   assert.equal(process.platform, "darwin");
   const directory = process.argv[2] ? undefined : mkdtempSync(join(tmpdir(), "proc-safe-census-"));
@@ -137,10 +157,13 @@ if (!isMainThread) {
     assert.equal((await lines.next()).value, "zombie");
     const timing = JSON.parse((await lines.next()).value);
     await proveBoth({ pid, parentPid: child.pid, state: "zombie" });
+    const profile = `(version 1)(allow default)(deny sysctl-read (sysctl-name "kern.proc.pid.${pid}"))`;
+    execFileSync("/usr/bin/sandbox-exec", ["-p", profile, process.execPath,
+      fileURLToPath(import.meta.url), "--denied-zombie", String(pid)], { timeout: 5000 });
     child.stdin.end("r");
     assert.deepEqual(await closed, [0, null]);
-    await proveBoth({ pid, parentPid: child.pid, state: "gone" });
-    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, passed: 9, exiting: { ...exiting, ...timing } }));
+    await proveBoth({ pid: unallocatedPid, parentPid: child.pid, state: "gone" });
+    console.log(JSON.stringify({ platform: process.platform, arch: process.arch, passed: 11, exiting: { ...exiting, ...timing } }));
   } finally {
     if (child && child.exitCode === null) {
       child.stdin.end();

@@ -5,8 +5,9 @@ The [systemd capability](systemd.md) loads `libsystemd.so.0` lazily through `dlo
 with no link-time dependency. Each connection's dedicated native thread owns its
 bus, messages, credentials, and cleanup. N-API asynchronous tasks deliver owned
 results; no sd-bus work or caller callbacks execute on the JavaScript thread.
-The common loader selects exactly one matching optional package. It captures the import-time
-async context so native registration does not retain the first operation's request scope.
+The common loader selects exactly one matching optional package. The root and capability
+entries share the async context captured at import time. Reading status later does not
+capture that request's scope for native registration.
 It caches load attempts, never starts child processes, and never downloads or compiles code.
 
 Windows jobs live in `windows_job.rs`. Native owners close job, process, and pipe handles;
@@ -42,8 +43,10 @@ symbols, dictionary type, and matching coalition ID are checked before consuming
 
 Windows retains a process handle through GetProcessTimes and the parent observation. FILETIME
 is divided as a 64-bit integer before conversion to a JavaScript number. Handles close even
-when an observation fails. GetExitCodeProcess reports retained exited objects; an exit timestamp disambiguates
-the reserved STILL_ACTIVE value from an application that actually exits with code 259. Access denial is never reported as a missing process.
+when an observation fails. Lifetime-owner pins check the signal state of the retained process
+handle. For handles without SYNCHRONIZE, the query reads the exit time when GetExitCodeProcess
+returns 259. This assumes a zero exit time for a running process. Win32 documents that field as
+undefined until termination. Access denial throws a typed error.
 
 Windows x64 and ARM64 release bindings use dynamic OS-provided UCRT and static
 compiler-specific VCRUNTIME. This avoids an external VC redistributable prerequisite
@@ -65,15 +68,14 @@ estimates epoch time with less than two ticks plus one microsecond of uncertaint
 to the current wall clock. `/proc/stat`'s integer-second `btime` is not used: its truncation
 adds to start-tick truncation and can exceed a whole second. `startTimeSinceBootMicros`
 comes directly from start ticks and is preferred for PID-reuse comparisons. Both birth and
-`CLOCK_BOOTTIME` include suspend time. Zombie/dead states set `exited`. A concealed
+`CLOCK_BOOTTIME` include suspend time. Zombie/dead states set `exited` once only the leader remains. A zero thread count during teardown throws `incomplete`. A concealed
 procfs entry is not absence unless kill(pid, 0) proves ESRCH.
 
 FreeBSD reads `kern.proc.pid` using libc's kinfo_proc layout, requiring 1088 bytes,
 layout version zero, and the requested PID. Exact boot timevals bracket the query;
 a changed bracket fails closed. `startTimeMicros` is the kernel epoch start time;
 `startTimeSinceBootMicros` subtracts that same bracketed boot timeval. `ki_stat`
-identifies zombies. Visibility denial can also return ESRCH. A cached policy snapshot determines whether
-that means absence or `access-denied` with a `visibility-policy` reason. Policy
+identifies zombies. Visibility denial can also return ESRCH. Current policy observations bracket a signal-zero probe before a missing record can yield absence. Enabled base-system MAC policies that can hide processes also restrict the view. A restricted view yields `access-denied` with a `visibility-policy` reason. Policy
 read failures are restricted. See [identity and visibility](identity.md).
 
 FreeBSD CI uses 14.4. Its major-line pkg installation must pass runtime admission
@@ -87,6 +89,10 @@ synced into the VM; Cargo builds the addon under the FreeBSD kernel. The portabl
 native suite runs directly with Node, including the unreaped-zombie test and real
 Workers, followed by a root-only npm consumer install. ARM64 CPU execution uses
 QEMU emulation with a real FreeBSD kernel. No pnpm binary runs inside either VM.
+On a disposable FreeBSD host with `mac_seeotheruids` loaded and the standard BSD
+visibility controls permissive, run `node scripts/check-restricted-visibility.mjs --mac-seeotheruids`
+as root to exercise cross-user concealment on the main thread and in a Worker.
+The script restores the original policy setting on exit.
 
 Run `PROC_SAFE_NATIVE=require pnpm test` and `node scripts/runtime-proof.mjs` after building.
 `node scripts/p2-proof.mjs` exercises page-cache observations and test-only fixtures on

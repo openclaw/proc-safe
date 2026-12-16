@@ -28,34 +28,34 @@ export function verifyWindowsRuntime(binary, cpu, { dll = true } = {}) {
   const sectionTable = optional + optionalSize;
   check(sectionCount > 0 && sectionTable + sectionCount * 40 <= headerSize, "invalid section table");
   range(0, headerSize);
-  const sections = [];
+  const regions = [{ rva: 0, virtualSize: headerSize, rawSize: headerSize, offset: 0 }];
   for (let index = 0; index < sectionCount; index++) {
     const entry = sectionTable + index * 40;
     const rva = binary.readUInt32LE(entry + 12);
-    const size = binary.readUInt32LE(entry + 16);
+    const rawSize = binary.readUInt32LE(entry + 16);
+    const virtualSize = binary.readUInt32LE(entry + 8) || rawSize;
     const offset = binary.readUInt32LE(entry + 20);
-    range(offset, size);
-    check(rva + size <= imageSize, "section outside image");
-    if (size) sections.push({ rva, size, offset });
+    range(offset, rawSize);
+    check(rva + virtualSize <= imageSize, "section outside image");
+    if (virtualSize) regions.push({ rva, virtualSize, rawSize, offset });
   }
   const span = (rva, size) => {
     check(rva > 0 && rva + size <= imageSize, "RVA outside image");
-    if (rva < headerSize) {
-      range(rva, size, headerSize);
-      return { offset: rva, available: headerSize - rva };
-    }
-    const matches = sections.filter(section => rva >= section.rva && rva - section.rva < section.size);
+    const matches = regions.filter(region => rva < region.rva + region.virtualSize && region.rva < rva + size);
     check(matches.length === 1, "unmapped or ambiguous RVA");
-    const section = matches[0];
-    const available = section.size - (rva - section.rva);
-    check(size <= available, "RVA exceeds section data");
-    return { offset: section.offset + rva - section.rva, available };
+    const region = matches[0];
+    const delta = rva - region.rva;
+    const available = Math.min(region.rawSize, region.virtualSize) - delta;
+    check(delta >= 0 && size <= available, "RVA exceeds mapped data");
+    return { offset: region.offset + delta, available };
   };
   const dllName = rva => {
     const { offset, available } = span(rva, 1);
-    const end = binary.indexOf(0, offset);
-    check(end > offset && end < offset + available, "unterminated DLL name");
-    const bytes = binary.subarray(offset, end);
+    const field = binary.subarray(offset, offset + available);
+    const end = field.indexOf(0);
+    check(end > 0, "unterminated DLL name");
+    span(rva, end + 1);
+    const bytes = field.subarray(0, end);
     check(bytes.every(byte => byte >= 0x21 && byte <= 0x7e), "invalid DLL name");
     const name = bytes.toString("ascii").toLowerCase();
     check(!/[\\/:]/.test(name) && name.endsWith(".dll"), "invalid DLL name");

@@ -6,9 +6,17 @@ fn main() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(all(windows, target_pointer_width = "32"))]
+    if args.first().map(String::as_str) == Some("--wow64-command-range") {
+        wow64_command_range();
+        return;
+    }
     #[cfg(target_os = "macos")]
-    if args.first().map(String::as_str) == Some("--suspended") {
-        suspended(&args[1..]);
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--suspended" | "--suspended-empty-env")
+    ) {
+        suspended(&args[1..], args[0] == "--suspended-empty-env");
         return;
     }
     #[cfg(target_os = "macos")]
@@ -43,7 +51,59 @@ fn main() {
         std::process::exit(code.code().unwrap_or(1));
     }
     println!("{}", std::process::id());
-    std::thread::sleep(std::time::Duration::from_secs(60));
+    std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).unwrap();
+}
+
+// This disposable x86 child holds its own command-line descriptor at the
+// boundary while its 64-bit parent and a Worker inspect it.
+#[cfg(all(windows, target_pointer_width = "32"))]
+fn wow64_command_range() {
+    use std::ffi::c_void;
+    use std::io::{Read, Write};
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQueryInformationProcess(
+            handle: *mut c_void,
+            class: u32,
+            data: *mut c_void,
+            size: u32,
+            returned: *mut u32,
+        ) -> i32;
+    }
+    #[derive(Clone, Copy)]
+    #[repr(C)]
+    struct Wide {
+        length: u16,
+        capacity: u16,
+        buffer: u32,
+    }
+    let mut basic = [0usize; 6];
+    let size = std::mem::size_of_val(&basic) as u32;
+    let mut returned = 0;
+    let rc = unsafe {
+        NtQueryInformationProcess(
+            usize::MAX as *mut _,
+            0,
+            basic.as_mut_ptr().cast(),
+            size,
+            &mut returned,
+        )
+    };
+    assert!(rc >= 0 && returned == size && basic[1] != 0);
+    unsafe {
+        let params = *((basic[1] as *const u8).add(16).cast::<*mut u8>());
+        assert!(!params.is_null() && *params.add(8).cast::<u32>() & 1 != 0);
+        let command = params.add(64).cast::<Wide>();
+        let saved = command.replace(Wide {
+            length: 4,
+            capacity: 4,
+            buffer: 0xffff_fffe,
+        });
+        println!("{}", std::process::id());
+        std::io::stdout().flush().unwrap();
+        let _ = std::io::stdin().read(&mut [0u8]);
+        command.write(saved);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -101,8 +161,9 @@ fn linux_fixture() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn suspended(args: &[String]) {
+fn suspended(args: &[String], empty_env: bool) {
     use std::ffi::CString;
+    use std::io::{self, Write};
     let strings: Vec<CString> = args
         .iter()
         .map(|value| CString::new(value.as_str()).unwrap())
@@ -113,10 +174,17 @@ fn suspended(args: &[String]) {
         .collect();
     argv.push(std::ptr::null_mut());
     let environment = CString::new("PROBE=x").unwrap();
-    let envp = [environment.as_ptr().cast_mut(), std::ptr::null_mut()];
+    let envp = [
+        c"".as_ptr().cast_mut(),
+        environment.as_ptr().cast_mut(),
+        std::ptr::null_mut(),
+    ];
+    let envp = if empty_env { &envp[..] } else { &envp[1..] };
     let mut attributes = std::ptr::null_mut();
     let mut pid = 0;
     unsafe {
+        // Keep exclusive wait ownership even if the launcher inherited SIGCHLD ignored.
+        assert_ne!(libc::signal(libc::SIGCHLD, libc::SIG_DFL), libc::SIG_ERR);
         assert_eq!(libc::posix_spawnattr_init(&mut attributes), 0);
         assert_eq!(
             libc::posix_spawnattr_setflags(
@@ -136,9 +204,21 @@ fn suspended(args: &[String]) {
         libc::posix_spawnattr_destroy(&mut attributes);
         assert_eq!(result, 0);
     }
-    println!("{pid}");
-    let mut exit_status = 0;
+    let released = writeln!(io::stdout().lock(), "{pid}")
+        .and_then(|_| io::copy(&mut io::stdin().lock(), &mut io::sink()));
+    // Only this fixture reaps the child. Its PID stays reserved through the signal.
     unsafe {
-        assert_eq!(libc::waitpid(pid, &mut exit_status, 0), pid);
+        assert_eq!(libc::kill(pid, libc::SIGKILL), 0);
+        loop {
+            let waited = libc::waitpid(pid, std::ptr::null_mut(), 0);
+            if waited == pid {
+                break;
+            }
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::Interrupted
+            );
+        }
     }
+    released.unwrap();
 }

@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readArchiveBytes, readManifestText } from "./release-input.mjs";
+import { inspectReleaseArchive } from "./inspect-release-archive.mjs";
 import {
   REGISTRY_RETRY_DELAYS_MS,
   sha512Integrity,
@@ -10,9 +13,9 @@ import {
 
 export { REGISTRY_RETRY_DELAYS_MS };
 
-export function loadReleaseArtifact(packageName, artifactsDirectory) {
+async function prepareArchive(packageName, artifactsDirectory) {
   const artifactsDir = resolve(artifactsDirectory);
-  const manifest = JSON.parse(readFileSync(join(artifactsDir, "manifest.json"), "utf8"));
+  const manifest = JSON.parse(readManifestText(join(artifactsDir, "manifest.json")));
   if (!Array.isArray(manifest)) throw new Error("release manifest must be an array");
 
   const artifact = manifest.find((entry) => entry?.name === packageName);
@@ -26,19 +29,34 @@ export function loadReleaseArtifact(packageName, artifactsDirectory) {
     throw new Error(`release artifact escapes artifacts directory: ${artifact.filename}`);
   }
 
-  const bytes = readFileSync(artifactPath);
+  const bytes = readArchiveBytes(artifactPath, artifact.size);
   const integrity = sha512Integrity(bytes);
   if (integrity !== artifact.integrity) {
     throw new Error(`${packageName}@${artifact.version} artifact bytes do not match release manifest`);
   }
-  if (!Number.isSafeInteger(artifact.size) || artifact.size < 0) {
-    throw new Error(`${packageName}@${artifact.version} release manifest has invalid artifact size`);
-  }
-  if (bytes.length !== artifact.size) {
-    throw new Error(`${packageName}@${artifact.version} artifact size does not match release manifest`);
-  }
 
-  return { ...artifact, path: artifactPath, integrity };
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-publish-"));
+  const staged = join(directory, artifact.filename);
+  function cleanup(log = console.warn) {
+    try { rmSync(directory, { recursive: true, force: true }); }
+    catch (error) { log(`could not remove staged release archive: ${error.message}`); }
+  }
+  try {
+    writeFileSync(staged, bytes, { flag: "wx", mode: 0o600 });
+    const identity = await inspectReleaseArchive(staged, join(directory, "cache"), integrity);
+    if (identity.name !== packageName) throw new Error(`archive must describe package ${packageName}`);
+    if (identity.version !== artifact.version) throw new Error(`archive for ${packageName} must describe version ${artifact.version}`);
+    return { artifact: { ...artifact, path: artifactPath, integrity }, staged, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}
+
+export async function loadReleaseArtifact(packageName, artifactsDirectory) {
+  const { artifact, cleanup } = await prepareArchive(packageName, artifactsDirectory);
+  cleanup();
+  return artifact;
 }
 
 export async function publishOrVerify({
@@ -53,7 +71,7 @@ export async function publishOrVerify({
   log = console.log,
 }) {
   if (!packageName) throw new Error("--package is required");
-  const artifact = loadReleaseArtifact(packageName, artifactsDir);
+  const { artifact, staged, cleanup } = await prepareArchive(packageName, artifactsDir);
   const spec = `${artifact.name}@${artifact.version}`;
   let publishResult;
   try {
@@ -64,9 +82,8 @@ export async function publishOrVerify({
       verifyBundle,
       wait,
       onVersionMissing: async () => {
-        publishResult = spawnNpm(
-          "npm",
-          ["publish", artifact.path, "--access", "public", "--provenance"],
+        publishResult = spawnNpm("npm",
+          ["publish", staged, "--access", "public", "--provenance"],
           { stdio: "inherit" },
         );
         if (publishResult.error) {
@@ -88,6 +105,8 @@ export async function publishOrVerify({
     throw new Error(`${publishSummary}; registry did not verify ${spec}: ${error.message}`, {
       cause: error,
     });
+  } finally {
+    cleanup(log);
   }
 }
 

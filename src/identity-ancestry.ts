@@ -5,7 +5,8 @@ export function walkProcessAncestry(
   self: ProcessIdentity,
   maxDepth: number,
   throughPid: number | undefined,
-  readParent: (pid: number) => ProcessIdentity | null,
+  readIdentity: (pid: number) => ProcessIdentity | null,
+  platform = process.platform,
 ): ProcessAncestry {
   const chain = [self];
   const seen = new Set([self.pid]);
@@ -24,13 +25,22 @@ export function walkProcessAncestry(
     if (seen.has(current.parentPid)) return stopped("cycle");
     if (chain.length >= maxDepth) return stopped("max-depth");
     let parent: ProcessIdentity | null;
-    try { parent = readParent(current.parentPid); }
+    try { parent = readIdentity(current.parentPid); }
     catch { return stopped("unreadable-parent"); }
     if (parent === null) return stopped("missing-parent");
     const sinceBoot = parent.startTimeSinceBootMicros !== undefined && current.startTimeSinceBootMicros !== undefined;
     const parentStart = sinceBoot ? parent.startTimeSinceBootMicros! : parent.startTimeMicros;
     const childStart = sinceBoot ? current.startTimeSinceBootMicros! : current.startTimeMicros;
     if (parentStart > childStart) return stopped("recycled-parent");
+    if (platform === "linux" && sinceBoot && parentStart === childStart) {
+      // The parent PID can be recycled inside one procfs clock tick.
+      let child: ProcessIdentity | null;
+      try { child = readIdentity(current.pid); }
+      catch { return stopped("unreadable-parent"); }
+      if (!child || child.startTimeSinceBootMicros !== childStart || child.parentPid !== parent.pid) {
+        return stopped("unreadable-parent");
+      }
+    }
     chain.push(parent);
     seen.add(parent.pid);
     current = parent;

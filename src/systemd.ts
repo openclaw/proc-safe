@@ -1,7 +1,9 @@
 import { ProcSafeError } from "./errors.js";
+import { readInput, readOption } from "./options.js";
 import { fromNativeError } from "./native-error.js";
+import { isNulFreeUnicode } from "./native-text.js";
 import { getNativeBinding } from "./native.js";
-import type { NativeSystemdBus } from "./native-binding.js";
+import { requireNativeMethod, type NativeSystemdBus } from "./native-binding.js";
 
 export type SystemdPeer = { readonly pid: number; readonly uid: number };
 export type SystemdConnectOptions = { readonly timeoutMs: number };
@@ -46,50 +48,78 @@ export type SystemdTarget = {
 
 const constructorKey = Symbol("systemd owner");
 function invalid(message: string): never { throw new ProcSafeError("invalid-argument", message); }
-function text(value: string, name: string): void {
-  if (typeof value !== "string" || value.length === 0 || value.includes("\0")) invalid(`${name} must be a nonempty NUL-free string`);
+function text(value: string, name: string): string {
+  if (!isNulFreeUnicode(value) || value.length === 0) invalid(`${name} must be a nonempty NUL-free Unicode string`);
+  return value;
 }
-function validateOptions(value: SystemdCallOptions): number {
-  if (!value || !Number.isFinite(value.timeoutMs) || value.timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
-  const budget = value.replyBudgetBytes ?? 1024 * 1024;
+function peerCredential(value: number | undefined, min: number, max: number): number {
+  if (value === undefined || !Number.isInteger(value) || value < min || value > max) {
+    throw new ProcSafeError("layout-mismatch", "native systemd peer credentials are incomplete");
+  }
+  return value;
+}
+function validateTimeout(value: SystemdConnectOptions): number {
+  const timeoutMs = readOption(value, "timeoutMs");
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) invalid("timeoutMs must be finite and positive");
+  return timeoutMs;
+}
+function validateOptions(value: SystemdCallOptions) {
+  const timeoutMs = validateTimeout(value);
+  const budget = readOption(value, "replyBudgetBytes") ?? 1024 * 1024;
   if (!Number.isSafeInteger(budget) || budget < 1) invalid("replyBudgetBytes must be a positive safe integer");
-  return budget;
+  return { timeoutMs, budget };
 }
-function validateTarget(value: SystemdTarget): void {
+function validateTarget(value: SystemdTarget) {
   if (!value) invalid("target is required");
-  text(value.path, "path"); text(value.interface, "interface"); text(value.member, "member");
-  if (value.destination !== undefined) text(value.destination, "destination");
+  const path = text(readInput("systemd target path", () => value.path), "path");
+  const iface = text(readInput("systemd target interface", () => value.interface), "interface");
+  const member = text(readInput("systemd target member", () => value.member), "member");
+  const destination = readInput("systemd target destination", () => value.destination);
+  if (destination !== undefined) text(destination, "destination");
+  return [destination, path, iface, member] as const;
 }
-const signatures = new Set<string>(["s", "o", "u", "i", "t", "b", "(sb)", "(sus)", "(sasbttttuii)"].flatMap(s => [s, `a${s}`]));
+const scalarSignatures = new Set<string>(["s", "o", "u", "i", "t", "b"]);
+const signatures = new Set<string>([...scalarSignatures, "(sb)", "(sus)", "(sasbttttuii)"].flatMap(s => [s, `a${s}`]));
 
 export interface AuthenticatedSystemdBus extends SystemdBus { readonly peer: SystemdPeer }
 
 /** A single native-owned sd-bus connection. Calls run in submission order. */
 export class SystemdBus implements AsyncDisposable {
   readonly #native: NativeSystemdBus;
-  #closing?: Promise<void>;
+  readonly #closed = Promise.withResolvers<void>();
+  #closing = false;
   private constructor(key: symbol, native: NativeSystemdBus) {
     if (key !== constructorKey) invalid("use a SystemdBus connection factory");
     this.#native = native;
   }
 
   static async #connect(mode: string, address: string, options: SystemdConnectOptions): Promise<SystemdBus> {
-    validateOptions(options); text(address, mode === "machine" ? "machine" : "address");
+    const timeoutMs = validateTimeout(options);
+    text(address, mode === "machine" ? "machine" : "address");
     if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "systemd is supported only on Linux");
-    const connect = getNativeBinding()?.connectSystemd;
-    if (!connect) throw new ProcSafeError("helper-unavailable", "native systemd support is unavailable");
+    const connect = requireNativeMethod(getNativeBinding(), "connectSystemd", "native systemd support is unavailable");
     try {
-      const native = await connect(mode, address, options.timeoutMs);
-      const bus = new SystemdBus(constructorKey, native);
-      if (mode === "private" || mode === "user") {
-        if (!Number.isInteger(native.peerPid) || native.peerPid! <= 0 || !Number.isInteger(native.peerUid) || native.peerUid! < 0 || native.peerUid! >= 0xffffffff) {
-          await native.close();
-          throw new ProcSafeError("layout-mismatch", "native systemd peer credentials are incomplete");
+      const native = await connect(mode, address, timeoutMs);
+      try {
+        const bus = new SystemdBus(constructorKey, native);
+        if (mode === "private" || mode === "user") {
+          const pid = peerCredential(native.peerPid, 1, 0x7fffffff);
+          const uid = peerCredential(native.peerUid, 0, 0xfffffffe);
+          Object.defineProperty(bus, "peer", { value: Object.freeze({ pid, uid }), enumerable: true });
         }
-        Object.defineProperty(bus, "peer", { value: Object.freeze({ pid: native.peerPid, uid: native.peerUid }), enumerable: true });
+        Object.freeze(bus);
+        return bus;
+      } catch (error) {
+        try { await native.close(); }
+        catch (closeError) {
+          const setup = fromNativeError(error);
+          throw new ProcSafeError(setup.code, setup.message, {
+            details: setup.details,
+            cause: new AggregateError([error, closeError], "systemd connection setup and cleanup failed"),
+          });
+        }
+        throw error;
       }
-      Object.freeze(bus);
-      return bus;
     } catch (error) { throw fromNativeError(error); }
   }
 
@@ -109,44 +139,54 @@ export class SystemdBus implements AsyncDisposable {
 
   getProperty<Signature extends SystemdSignature>(target: SystemdTarget, signature: Signature, options: SystemdCallOptions): Promise<SystemdValueFor<Signature>>;
   async getProperty(target: SystemdTarget, signature: SystemdSignature, options: SystemdCallOptions): Promise<SystemdValue> {
-    const budget = validateOptions(options); validateTarget(target);
+    const { timeoutMs, budget } = validateOptions(options);
+    const address = validateTarget(target);
     if (!signatures.has(signature)) invalid("unsupported property signature");
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
-    try { return await this.#native.getProperty(target.destination, target.path, target.interface, target.member, signature, options.timeoutMs, budget); }
+    try { return await this.#native.getProperty(...address, signature, timeoutMs, budget); }
     catch (error) { throw fromNativeError(error); }
   }
 
   async call(target: SystemdTarget, args: readonly SystemdArg[], options: SystemdCallOptions): Promise<SystemdValue> {
-    const budget = validateOptions(options); validateTarget(target);
-    if (!Array.isArray(args)) invalid("args must be an array");
-    const encoded = args.map(arg => {
+    const { timeoutMs, budget } = validateOptions(options);
+    const address = validateTarget(target);
+    if (!readInput("systemd arguments", () => Array.isArray(args))) invalid("args must be an array");
+    const encoded = [];
+    const count = readInput("systemd argument count", () => args.length);
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) invalid("invalid systemd argument count");
+    for (let index = 0; index < count; index++) {
+      const arg = readInput("systemd argument", () => args[index]);
       if (!arg) invalid("invalid systemd argument");
-      switch (arg.type) {
+      const type = readInput("systemd argument type", () => arg.type);
+      if (!scalarSignatures.has(type)) invalid("unsupported argument type");
+      const value = readInput("systemd argument value", () => arg.value);
+      switch (type) {
         case "s": case "o":
-          if (typeof arg.value !== "string" || arg.value.includes("\0")) invalid("string argument must be NUL-free");
+          if (!isNulFreeUnicode(value)) invalid("string argument must be well-formed Unicode without NUL");
           break;
         case "u": case "i":
-          if (!Number.isInteger(arg.value) || arg.value < (arg.type === "u" ? 0 : -0x80000000) || arg.value > (arg.type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
+          if (typeof value !== "number" || !Number.isInteger(value) || value < (type === "u" ? 0 : -0x80000000) || value > (type === "u" ? 0xffffffff : 0x7fffffff)) invalid("integer argument is outside its wire range");
           break;
         case "t":
-          if (typeof arg.value !== "bigint" || arg.value < 0n || arg.value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
+          if (typeof value !== "bigint" || value < 0n || value > 0xffffffffffffffffn) invalid("t argument must be an unsigned 64-bit bigint");
           break;
-        case "b": if (typeof arg.value !== "boolean") invalid("b argument must be boolean"); break;
-        default: invalid("unsupported argument type");
+        case "b": if (typeof value !== "boolean") invalid("b argument must be boolean"); break;
       }
-      return { type: arg.type, value: String(arg.value) };
-    });
+      encoded.push({ type, value: String(value) });
+    }
     if (this.#closing) throw new ProcSafeError("operation-failed", "systemd connection is closed");
-    try { return await this.#native.call(target.destination, target.path, target.interface, target.member, encoded, options.timeoutMs, budget); }
+    try { return await this.#native.call(...address, encoded, timeoutMs, budget); }
     catch (error) { throw fromNativeError(error); }
   }
 
   close(): Promise<void> {
     if (!this.#closing) {
-      try { this.#closing = this.#native.close().catch(error => { throw fromNativeError(error); }); }
-      catch (error) { this.#closing = Promise.reject(fromNativeError(error)); }
+      this.#closing = true;
+      const { resolve, reject } = this.#closed;
+      try { this.#native.close().then(resolve, error => reject(fromNativeError(error))); }
+      catch (error) { reject(fromNativeError(error)); }
     }
-    return this.#closing;
+    return this.#closed.promise;
   }
   [Symbol.asyncDispose](): Promise<void> { return this.close(); }
 }

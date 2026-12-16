@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { requireNativeMethods } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, validatePid } from "./native.js";
 
@@ -21,12 +22,8 @@ export type ChildExit = {
 
 function binding() {
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
-  const native = getNativeBinding();
-  if (!native?.becomeChildSubreaper || !native.isChildSubreaper || !native.inspectChildWaitState || !native.reapChild) {
-    throw new ProcSafeError("helper-unavailable", "native child reaping is unavailable");
-  }
-  return native as Required<Pick<typeof native,
-    "becomeChildSubreaper" | "isChildSubreaper" | "inspectChildWaitState" | "reapChild">>;
+  return requireNativeMethods(getNativeBinding(),
+    ["becomeChildSubreaper", "isChildSubreaper", "inspectChildWaitState", "reapChild"], "native child reaping is unavailable");
 }
 
 /** Process-wide adoption setting. Coordinate all child owners before enabling it. */
@@ -67,8 +64,7 @@ export function collectOwnedChildExit(target: number | "all-owned"): CollectedCh
   if (target !== "all-owned") validatePid(target);
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
   try {
-    const native = getNativeBinding();
-    if (!native?.collectOwnedChildExit) throw new ProcSafeError("helper-unavailable", "native child exit collection is unavailable");
+    const native = requireNativeMethods(getNativeBinding(), ["collectOwnedChildExit"], "native child exit collection is unavailable");
     const result = native.collectOwnedChildExit(target === "all-owned" ? undefined : target);
     return result.kind === "reaped"
       ? Object.freeze({ kind: "reaped", pid: result.pid }) : Object.freeze({ kind: result.kind });

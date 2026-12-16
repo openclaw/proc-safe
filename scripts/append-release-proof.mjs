@@ -1,4 +1,5 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
+import { readManifestText } from "./release-input.mjs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mapReleasePairs } from "./map-release-pairs.mjs";
@@ -18,7 +19,7 @@ export async function appendReleaseProof({
   log = console.log,
   manifestPath,
   notesPath,
-  readFile = readFileSync,
+  readFile = readManifestText,
   repository,
   retryDelaysMs,
   runId,

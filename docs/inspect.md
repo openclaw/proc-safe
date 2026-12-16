@@ -21,12 +21,12 @@ also frozen. An empty or omitted `environmentKeys` returns an empty record; no e
 value leaves native code unless its key was requested. POSIX matches names exactly.
 Windows uses case-insensitive ordinal comparison and returns keys in the caller's casing;
 requesting multiple casing variants returns each requested spelling. Missing keys are omitted,
-and empty values are preserved. Names must be nonempty and contain neither
-NUL nor `=`. Windows drive-directory pseudo-variables (`=C:`) are excluded by this rule.
+and empty values are preserved. Names must be nonempty, well-formed Unicode strings without NUL or `=`.
+An unpaired UTF-16 surrogate throws `invalid-argument` before the native lookup. Windows drive-directory pseudo-variables (`=C:`) are excluded by this rule.
 No service marker, owner classification, or application policy is implied.
 
-Linux reads procfs through one retained process directory, so a reused PID cannot
-mix another process's data into the observation. Both command and environment images
+Linux checks the PID namespace of its procfs mount and reads through one retained process directory, so a reused PID cannot
+mix another process's data into the observation. A separately mounted command or stat file produces `incomplete`. Kernels without usable `openat2` obtain mount IDs from the calling thread's fdinfo. They verify that each fdinfo path component has its parent’s device number and matches the inode listed in that directory. This uses the kernel’s identification of each live procfs entry by device and inode. An unavailable or inconsistent record produces `incomplete`. Both command and environment images
 are bounded to 8 MiB each; exceeding that limit throws `incomplete`. Argument boundaries,
 including empty arguments, are preserved. Non-UTF-8 arguments, executable paths, or
 selected environment values throw `layout-mismatch`; unrelated environment values
@@ -47,14 +47,16 @@ bytes throw `layout-mismatch`, since the public API consists of JavaScript strin
 If XNU appends Apple startup metadata without a separating environment boundary,
 inspection with requested environment keys throws `incomplete`; metadata is never returned
 as an environment value. A `pfz=` entry at that aligned boundary is ambiguous even if
-a caller placed it in the environment. Rosetta is refused in Rust with `unsupported-platform` and a diagnostic recommending a
+a caller placed it in the environment. An empty environment entry can also look like padding.
+If a requested name appears after that boundary, including in Apple metadata, inspection throws
+`incomplete`. Rosetta is refused in Rust with `unsupported-platform` and a diagnostic recommending a
 native arm64 runtime. Native x64 on Intel is supported. Arm64 builds establish native
 execution from their compile target without querying `sysctl.proc_translated`. X64 builds
 query translation status; a denied query throws `access-denied` rather than guessing.
 
 Windows retains a process handle while reading the image path and PEB process parameters.
 It validates information lengths, PID, string lengths, pointer arithmetic, and both native
-64-bit and WOW64 32-bit layouts. `executable` is the kernel-reported image path. `commandLine`
+64-bit and WOW64 32-bit layouts. Each WOW64 read stays within its 32-bit address space, including the final environment chunk. `executable` is the kernel-reported image path. `commandLine`
 is the raw UTF-16 command line and `argv` uses Windows `CommandLineToArgvW` parsing rules.
 `cwd` is Windows-only. Requested environment entries are scanned through readable memory
 regions with a 1 MiB bound; exceeding the bound throws `incomplete`. An omitted environment

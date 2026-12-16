@@ -198,9 +198,9 @@ if (!isMainThread) {
   if (withBun) args.shift();
   assert.ok(args.length === 0 || args[0] === "--tarballs" && args.length === 3, "expected root and host platform tarballs");
   const tarballs = args.slice(1).map(path => resolve(path));
-  const suffix = process.platform === "win32" ? "-msvc" : process.platform === "linux"
-    ? process.report.getReport().header.glibcVersionRuntime ? "-gnu" : "-musl" : "";
-  const target = `${packageName}-${process.platform}-${process.arch}${suffix}`;
+  const { hostNativeTarget } = await import("./native-targets.mjs");
+  const target = hostNativeTarget()?.package;
+  assert.ok(target, "installed package proof requires a supported host target");
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-installed-"));
   const env = { ...process.env };
   // A fresh consumer must not inherit workspace resolution, native-mode overrides or npm credentials/config.

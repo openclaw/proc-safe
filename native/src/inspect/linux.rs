@@ -1,32 +1,13 @@
 use super::{EnvironmentEntry, ProcessCommand};
 use crate::error::{failure, io};
+use crate::procfs;
 use napi::Result;
-use std::{
-    ffi::CStr,
-    fs::File,
-    io::Read,
-    os::fd::{AsRawFd, FromRawFd},
-};
+use std::{ffi::CStr, fs::File, io::Read, os::fd::AsRawFd};
 
 // Procfs reports zero st_size for these files. Bound bytes read, including one
 // extra byte to distinguish an exact-size image from truncation.
 const IMAGE_LIMIT: usize = 8 * 1024 * 1024;
 const LINK_LIMIT: usize = 64 * 1024;
-
-fn open_at(directory: &File, name: &CStr) -> std::io::Result<File> {
-    let fd = unsafe {
-        libc::openat(
-            directory.as_raw_fd(),
-            name.as_ptr(),
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: openat returned a new owned descriptor.
-    Ok(unsafe { File::from_raw_fd(fd) })
-}
 
 fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -40,16 +21,22 @@ fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn read_at(directory: &File, name: &CStr) -> Result<Vec<u8>> {
-    bounded_read(open_at(directory, name).map_err(io)?, IMAGE_LIMIT)
+fn read_at(root: &procfs::View, directory: &File, name: &CStr) -> Result<Vec<u8>> {
+    bounded_read(
+        procfs::open_at(root, directory, name, libc::O_RDONLY | libc::O_NOFOLLOW)
+            .map_err(procfs::observation_error)?,
+        IMAGE_LIMIT,
+    )
 }
 
-fn executable(directory: &File) -> Result<String> {
+fn executable(root: &procfs::View, directory: &File) -> Result<String> {
+    let link = procfs::open_at(root, directory, c"exe", libc::O_PATH | libc::O_NOFOLLOW)
+        .map_err(procfs::observation_error)?;
     let mut bytes = vec![0; LINK_LIMIT];
     let length = unsafe {
         libc::readlinkat(
-            directory.as_raw_fd(),
-            c"exe".as_ptr(),
+            link.as_raw_fd(),
+            c"".as_ptr(),
             bytes.as_mut_ptr().cast(),
             bytes.len(),
         )
@@ -136,16 +123,21 @@ fn start_ticks(bytes: &[u8], pid: u32) -> Result<u64> {
         .ok_or_else(|| failure("layout-mismatch", "invalid procfs start ticks"))
 }
 
-fn observe(directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand> {
-    let before = start_ticks(&read_at(directory, c"stat")?, pid)?;
-    let executable = executable(directory)?;
-    let argv = arguments(&read_at(directory, c"cmdline")?)?;
+fn observe(
+    root: &procfs::View,
+    directory: &File,
+    pid: u32,
+    keys: &[String],
+) -> Result<ProcessCommand> {
+    let before = start_ticks(&read_at(root, directory, c"stat")?, pid)?;
+    let executable = executable(root, directory)?;
+    let argv = arguments(&read_at(root, directory, c"cmdline")?)?;
     let environment = if keys.is_empty() {
         Vec::new()
     } else {
-        environment(&read_at(directory, c"environ")?, keys)?
+        environment(&read_at(root, directory, c"environ")?, keys)?
     };
-    let after = start_ticks(&read_at(directory, c"stat")?, pid)?;
+    let after = start_ticks(&read_at(root, directory, c"stat")?, pid)?;
     if before != after {
         return Err(failure(
             "incomplete",
@@ -164,42 +156,16 @@ fn observe(directory: &File, pid: u32, keys: &[String]) -> Result<ProcessCommand
 pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
     // An open proc PID directory never retargets a reused PID. All process facts
     // below are read relative to this one descriptor, not reconstructed paths.
-    let path = std::ffi::CString::new(format!("/proc/{pid}")).expect("numeric PID");
-    let fd = unsafe {
-        libc::open(
-            path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
-        )
+    let root = procfs::root()?;
+    let Some(directory) = crate::identity::linux::process_directory(&root, pid)? else {
+        return Ok(None);
     };
-    if fd < 0 {
-        let error = std::io::Error::last_os_error();
-        if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) {
-            // Keep identity's restricted-procfs and signal-namespace checks.
-            return match crate::identity::read_process_identity(pid)? {
-                None => Ok(None),
-                Some(_) => Err(failure(
-                    "incomplete",
-                    "live process has no readable procfs directory",
-                )),
-            };
-        }
-        return Err(io(error));
-    }
-    // SAFETY: open returned a new owned descriptor, closed on every exit path.
-    let directory = unsafe { File::from_raw_fd(fd) };
-    let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    if unsafe { libc::fstatfs(directory.as_raw_fd(), filesystem.as_mut_ptr()) } != 0 {
-        return Err(io(std::io::Error::last_os_error()));
-    }
-    if unsafe { filesystem.assume_init() }.f_type != libc::PROC_SUPER_MAGIC as _ {
-        return Err(failure("incomplete", "process directory is not procfs"));
-    }
-    match observe(&directory, pid, keys) {
+    match observe(&root, &directory, pid, keys) {
         Ok(command) => Ok(Some(command)),
         Err(error) => {
             // Absence is only established by the existing identity contract.
             // A retained zombie, hidden process or reused PID is not absence.
-            if crate::identity::read_process_identity(pid)?.is_none() {
+            if crate::identity::linux::read_from(&root, pid)?.is_none() {
                 Ok(None)
             } else {
                 Err(error)
@@ -288,7 +254,7 @@ mod tests {
         std::fs::rename(&current, root.join("retained")).unwrap();
         std::fs::create_dir(&current).unwrap();
         std::fs::write(current.join("cmdline"), b"replacement\0").unwrap();
-        let command = observe(&directory, 17, &[]).unwrap();
+        let command = observe(&procfs::root().unwrap(), &directory, 17, &[]).unwrap();
         assert_eq!(command.argv, ["original"]);
         assert_eq!(command.executable, "/original (deleted)");
         // No environ file exists: an empty selection must not open it.
@@ -301,7 +267,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            executable(&directory)
+            executable(&procfs::root().unwrap(), &directory)
                 .unwrap_err()
                 .reason
                 .starts_with("layout-mismatch:")
@@ -318,7 +284,15 @@ mod tests {
         let directory = File::open(format!("/proc/{pid}")).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(open_at(&directory, c"stat").is_err());
-        assert!(observe(&directory, pid, &[]).is_err());
+        assert!(
+            procfs::open_at(
+                &procfs::root().unwrap(),
+                &directory,
+                c"stat",
+                libc::O_RDONLY | libc::O_NOFOLLOW
+            )
+            .is_err()
+        );
+        assert!(observe(&procfs::root().unwrap(), &directory, pid, &[]).is_err());
     }
 }

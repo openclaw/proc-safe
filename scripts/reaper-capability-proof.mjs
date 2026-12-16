@@ -11,10 +11,12 @@ function verify(code) {
   assert.equal(isSupported(), true);
   assert.throws(() => inspectChildWaitState(), { code });
   assert.throws(() => inspectChildWaitState(process.pid), { code });
-  assert.throws(() => reapChild(process.pid), { code });
+  assert.throws(() => reapChild(process.pid),
+    (error) => error.code === code && error.details?.reason !== "not-a-child");
+  assert.throws(() => collectOwnedChildExit(process.pid), { code });
   assert.throws(() => collectOwnedChildExit("all-owned"), { code });
   assert.equal(childObservationSupported(), false);
-  for (const operation of [inspectChildWaitState, reapChild]) {
+  for (const operation of [inspectChildWaitState, collectOwnedChildExit, reapChild]) {
     assert.throws(() => operation(0), { code: "invalid-argument" });
   }
 }
@@ -35,11 +37,20 @@ if (!isMainThread) {
     const executable = join(directory, "wait-filter");
     execFileSync("cc", ["-Wall", "-Wextra", "-Werror", "-o", executable,
       fileURLToPath(new URL("../test/fixtures/linux-reaper-capability.c", import.meta.url))]);
-    for (const [mode, code] of [["invalid", "unsupported-platform"], ["denied", "access-denied"]]) {
+    for (const [mode, code] of [
+      ["invalid", "unsupported-platform"],
+      ["denied", "access-denied"],
+      ["interrupted", "operation-failed"],
+    ]) {
       execFileSync(executable, [mode, process.execPath, fileURLToPath(import.meta.url), code], {
         stdio: "pipe", env: { ...process.env, PROC_SAFE_NATIVE: "require" }, timeout: 10000,
       });
     }
+    // Older kernels reject __WALL on waitid while still allowing waitpid collection.
+    const legacy = execFileSync(executable, ["observation-only", process.execPath,
+      fileURLToPath(new URL("./reaper-proof.mjs", import.meta.url))], { encoding: "utf8", timeout: 10000 });
+    assert.deepEqual(JSON.parse(legacy), { platform: "linux", arch: process.arch, contexts: 2,
+      observation: false, scenarios: 3 });
     console.log("reaper capability errors verified on main and Worker");
   } finally {
     rmSync(directory, { recursive: true, force: true });

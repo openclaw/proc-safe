@@ -1,5 +1,7 @@
+import { readInput } from "./options.js";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
+import { isNulFreeUnicode } from "./native-text.js";
 import { ProcSafeError } from "./errors.js";
 import { getNativeDiagnostic, getNativeModeSetting } from "./native.js";
 
@@ -32,25 +34,46 @@ export function prepareFilesystemRestrictedLaunch(options: FilesystemRestrictedL
   if (getNativeModeSetting().mode === "off") {
     throw new ProcSafeError("helper-unavailable", "native proc-safe helpers are disabled");
   }
+  if (!options || typeof options !== "object") {
+    throw new ProcSafeError("invalid-argument", "filesystem launch options are required");
+  }
   const args: string[] = [];
-  const addPath = (flag: string, value: string) => {
-    if (!isAbsolute(value) || value.includes("\0")) {
-      throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute and contain no NUL");
+  const addPath = (flag: string, value: unknown) => {
+    if (!isNulFreeUnicode(value) || !isAbsolute(value)) {
+      throw new ProcSafeError("invalid-argument", "filesystem launch paths must be absolute, well-formed Unicode without NUL");
     }
     args.push(flag, value);
   };
-  for (const path of options.readOnlyPaths) addPath("--read-only", path);
-  for (const path of options.readWritePaths) addPath("--read-write", path);
-  if (options.cwd !== undefined) addPath("--cwd", options.cwd);
-  for (const [key, value] of Object.entries(options.env ?? {})) {
-    if (!key || key.includes("=") || key.includes("\0") || value.includes("\0")) {
-      throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and no NUL");
+  const countOf = (values: readonly string[], description: string): number => {
+    if (!readInput(description, () => Array.isArray(values))) throw new ProcSafeError("invalid-argument", description);
+    const count = readInput(description, () => values.length);
+    if (!Number.isInteger(count) || count < 0 || count > 0xffffffff) {
+      throw new ProcSafeError("invalid-argument", "invalid filesystem launch array length");
+    }
+    return count;
+  };
+  const readOnly = readInput("read-only paths", () => options.readOnlyPaths);
+  const readOnlyCount = countOf(readOnly, "filesystem grants must be arrays of paths");
+  const readWrite = readInput("read-write paths", () => options.readWritePaths);
+  const readWriteCount = countOf(readWrite, "filesystem grants must be arrays of paths");
+  const argv = readInput("filesystem launch args", () => options.args) ?? [];
+  const count = countOf(argv, "filesystem launch args must be an array");
+  for (let i = 0; i < readOnlyCount; i++) addPath("--read-only", readInput("read-only path", () => readOnly[i]));
+  for (let i = 0; i < readWriteCount; i++) addPath("--read-write", readInput("read-write path", () => readWrite[i]));
+  const cwd = readInput("filesystem launch cwd", () => options.cwd);
+  if (cwd !== undefined) addPath("--cwd", cwd);
+  const env = readInput("filesystem launch env", () => options.env) ?? {};
+  if (typeof env !== "object" || readInput("filesystem launch env", () => Array.isArray(env))) throw new ProcSafeError("invalid-argument", "filesystem launch env must be an object");
+  for (const [key, value] of readInput("filesystem launch env", () => Object.entries(env))) {
+    if (!key || key.includes("=") || !isNulFreeUnicode(key) || !isNulFreeUnicode(value)) {
+      throw new ProcSafeError("invalid-argument", "filesystem launch environment must contain valid names and well-formed Unicode without NUL");
     }
     args.push("--env", `${key}=${value}`);
   }
-  addPath("--", options.executable);
-  for (const value of options.args ?? []) {
-    if (value.includes("\0")) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must contain no NUL");
+  addPath("--", readInput("filesystem launch executable", () => options.executable));
+  for (let i = 0; i < count; i++) {
+    const value = readInput("filesystem launch argument", () => argv[i]);
+    if (!isNulFreeUnicode(value)) throw new ProcSafeError("invalid-argument", "filesystem launch arguments must be well-formed Unicode without NUL");
     args.push(value);
   }
   const { packageName } = getNativeDiagnostic();
