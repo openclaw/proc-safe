@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import { setImmediate } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { expect, test } from "vitest";
 import { readWorkerResult } from "../scripts/worker-result.mjs";
@@ -22,4 +24,19 @@ test("rejects a nonzero exit even after receiving a result", async () => {
 
 test("propagates the original Worker error", async () => {
   await expect(run("throw new Error('worker fixture failed')")).rejects.toThrow("worker fixture failed");
+});
+
+test("holds the fixture until the failing Worker exits", async () => {
+  const worker = new EventEmitter();
+  const failure = new Error("worker fixture failed");
+  let rejected = false;
+  const result = readWorkerResult(worker).catch(error => {
+    rejected = true;
+    return error;
+  });
+  worker.emit("error", failure);
+  await setImmediate();
+  expect(rejected).toBe(false);
+  worker.emit("exit", 1);
+  expect(await result).toBe(failure);
 });
