@@ -26,7 +26,7 @@ const managers = process.argv.includes("--npm-only") ? ["npm"] : ["npm", "pnpm"]
 function pack(directory) {
   const pkg = JSON.parse(readFileSync(new URL("package.json", directory), "utf8"));
   const result = JSON.parse(execFileSync(process.execPath, [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", output], { cwd: directory, encoding: "utf8" }));
-  const normalized = normalizePackResult(result, pkg.name);
+  const normalized = normalizePackResult(result, pkg.name, pkg.version);
   const raw = Array.isArray(result) ? result[0] : result[pkg.name];
   const entry = { name: pkg.name, version: pkg.version, filename: normalized.filename, integrity: raw.integrity, size: raw.size };
   assert.ok(entry.integrity && entry.size > 0);

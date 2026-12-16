@@ -7,7 +7,7 @@ import { nativeTargets } from "./native-targets.mjs";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const raw = JSON.parse(execFileSync(process.execPath, [resolveNpmCli(), "pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }));
-const packed = normalizePackResult(raw, pkg.name);
+const packed = normalizePackResult(raw, pkg.name, pkg.version);
 const files = packed.files.map(f => f.path);
 for (const subpath of ["filesystem-launch", "identity", "darwin", "inspect", "reaper", "diagnostics", "test-support", "systemd", "windows-job", "windows-token", "index", "errors"]) {
   assert.ok(files.includes(`dist/${subpath}.js`));

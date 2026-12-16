@@ -90,7 +90,7 @@
 
 - Reject malformed Unicode paths and arguments and invalid argument counts before launching a Windows test-support child.
 
-- Verify every release archive's embedded package name and version before starting platform publication. Reject duplicate or aliased root package manifests during the bounded offline archive check.
+- Reject an npm pack report for the wrong version before collecting the archive. Verify every release archive's embedded package name and version before starting platform publication. Reject duplicate or aliased root package manifests during the bounded offline archive check.
 
 - Read the exit state of Windows lifetime-owner pins from the retained handle's signal state, including when a process exits with code 259.
 

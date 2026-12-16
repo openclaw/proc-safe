@@ -1,7 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { releaseArchive } from "./fixtures/release-archive.js";
 
@@ -10,6 +11,23 @@ function npmEnvironment(cli: string, inherited = process.env) {
   const env = Object.fromEntries(Object.entries(inherited).filter(([key]) => key.toLowerCase() !== "npm_execpath"));
   return { ...env, npm_execpath: cli };
 }
+
+test("the pack check rejects a different version in either npm result format", () => {
+  const directory = mkdtempSync(join(tmpdir(), "proc-safe-pack-version-"));
+  try {
+    const pkg = { name: "@example/package", version: "1.2.3" };
+    writeFileSync(join(directory, "package.json"), JSON.stringify(pkg));
+    const report = { ...pkg, version: "1.2.2", filename: "package.tgz", files: [] };
+    const cli = join(directory, "npm-cli.js");
+    const check = fileURLToPath(new URL("../scripts/check-pack.mjs", import.meta.url));
+    for (const result of [[report], { [pkg.name]: report }]) {
+      writeFileSync(cli, `console.log(JSON.stringify(${JSON.stringify(result)}));`);
+      const child = spawnSync("node", [check], { cwd: directory, env: npmEnvironment(cli), encoding: "utf8" });
+      expect(child.status).toBe(1);
+      expect(child.stderr).toContain("npm pack result for @example/package must describe version 1.2.3");
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
 
 test("npm runs through the selected Node even when PATH points at another runtime", () => {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-npm-path-"));
