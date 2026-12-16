@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isMainThread, Worker, workerData } from "node:worker_threads";
 import { readProcessIdentity } from "../dist/identity.js";
+import { assertLinuxTimeView } from "./identity-proof-assertions.mjs";
 
 const entry = new URL(import.meta.url);
 function birthTicks(pid) {
@@ -37,24 +38,9 @@ if (isMainThread && process.argv[2] === "--ticks") {
   console.log(JSON.stringify({ proof: "linux-time-view", contexts: 2, offsets: 4, shifted, passed: true }));
 } else {
   const [result, before] = isMainThread ? [process.argv[2], JSON.parse(process.argv[3])] : workerData;
-  if (result === "ambiguous") {
-    assert.throws(() => readProcessIdentity(before.pid), e => e.code === "incomplete");
-  } else {
-    let actual;
-    try { actual = readProcessIdentity(before.pid); } catch (error) {
-      if (result !== "optional" || error.code !== "incomplete") throw error;
-    }
-    if (actual !== undefined) checkExact(actual, before);
-  }
+  assertLinuxTimeView(readProcessIdentity, result, before);
   if (isMainThread) {
     const worker = new Worker(entry, { workerData: [result, before] });
     assert.deepEqual(await once(worker, "exit"), [0]);
   }
-}
-
-function checkExact(actual, before) {
-  assert.equal(actual?.startTimeSinceBootMicros, before.startTimeSinceBootMicros);
-  assert.equal(actual.startTimeResolutionMicros, before.startTimeResolutionMicros);
-  assert.equal(actual.parentPid, before.parentPid);
-  assert.ok(Math.abs(actual.startTimeMicros - before.startTimeMicros) <= 2 * actual.startTimeResolutionMicros + 1);
 }

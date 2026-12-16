@@ -2,9 +2,22 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { assertLinuxTickBirth } from "../scripts/identity-proof-assertions.mjs";
+import { assertLinuxTickBirth, assertLinuxTimeView } from "../scripts/identity-proof-assertions.mjs";
 import { freshHostTick } from "../scripts/linux-epoch-clock.mjs";
 import { proveLinuxEpoch } from "../scripts/linux-epoch-proof.mjs";
+
+test("shifted-clock checks require an identity on every successful read", () => {
+  const before = { pid: 73, parentPid: 1, startTimeSinceBootMicros: 10000, startTimeResolutionMicros: 10000, startTimeMicros: 30000 };
+  const incomplete = () => { throw Object.assign(new Error("uncertain birth"), { code: "incomplete" }); };
+  for (const mode of ["exact", "optional"]) {
+    expect(() => assertLinuxTimeView(() => undefined, mode, before)).toThrow("expected an observed Linux process identity");
+    expect(() => assertLinuxTimeView(() => before, mode, before)).not.toThrow();
+  }
+  expect(() => assertLinuxTimeView(incomplete, "exact", before)).toThrow("uncertain birth");
+  expect(() => assertLinuxTimeView(incomplete, "optional", before)).not.toThrow();
+  expect(() => assertLinuxTimeView(incomplete, "ambiguous", before)).not.toThrow();
+  expect(() => assertLinuxTimeView(() => before, "ambiguous", before)).toThrow();
+});
 
 test.each([
   [576460752305n, 100, 5764607523050000],

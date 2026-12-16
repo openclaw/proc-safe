@@ -10,6 +10,25 @@ export function assertLinuxTickBirth(identity, ticks, hz) {
   assert.equal(identity.startTimeResolutionMicros, 1_000_000 / hz);
 }
 
+export function assertLinuxTimeView(readIdentity, mode, before) {
+  if (mode === "ambiguous") {
+    assert.throws(() => readIdentity(before.pid), error => error?.code === "incomplete");
+    return;
+  }
+  let actual;
+  try {
+    actual = readIdentity(before.pid);
+  } catch (error) {
+    if (mode === "optional" && error?.code === "incomplete") return;
+    throw error;
+  }
+  assert.ok(actual, "expected an observed Linux process identity");
+  assert.equal(actual.startTimeSinceBootMicros, before.startTimeSinceBootMicros);
+  assert.equal(actual.startTimeResolutionMicros, before.startTimeResolutionMicros);
+  assert.equal(actual.parentPid, before.parentPid);
+  assert.ok(Math.abs(actual.startTimeMicros - before.startTimeMicros) <= 2 * actual.startTimeResolutionMicros + 1);
+}
+
 export function assertUnallocatedPid(read) {
   if (process.env.PROC_SAFE_TEST_RESTRICTED === "1") {
     assert.throws(() => read(unallocatedPid), error => error instanceof ProcSafeError
