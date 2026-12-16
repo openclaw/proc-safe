@@ -2,7 +2,7 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, integration/qualify-*]
   workflow_dispatch:
     inputs:
       consumer_diagnostic:
