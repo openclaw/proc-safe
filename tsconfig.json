@@ -14,5 +14,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.ts", "src/linux-libc.js"]
+  "include": ["src/**/*.ts", "src/native-target.js"]
 }

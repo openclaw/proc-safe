@@ -119,12 +119,22 @@ function isMuslFromElfInterpreter() {
   return undefined;
 }
 
-export function isMusl() {
-  if (process.platform !== "linux") return false;
+function isMusl() {
   for (const detector of [isMuslFromReport, isMuslFromElfInterpreter, isMuslFromFilesystem]) {
     const result = detector();
     if (result !== undefined) return result;
   }
   // Unknown Linux libc: try the glibc binary and let its require fail normally.
   return false;
+}
+
+export function isNativePlatform() {
+  return ["darwin", "linux", "win32", "freebsd"].includes(process.platform)
+    && ["x64", "arm64"].includes(process.arch);
+}
+
+export function nativeTargetLabel() {
+  const { platform, arch } = process;
+  const suffix = platform === "linux" ? (isMusl() ? "-musl" : "-gnu") : platform === "win32" ? "-msvc" : "";
+  return `${platform}-${arch}${suffix}`;
 }

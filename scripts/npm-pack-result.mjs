@@ -9,8 +9,7 @@ function isRecord(value) {
 /**
  * @param {unknown} value
  * @param {string} packageName
- * @param {string} [expectedVersion]
- * @returns {{ filename: string; files: Array<{ path: string }> }}
+ * @param {string} expectedVersion
  */
 export function normalizePackResult(value, packageName, expectedVersion) {
   let entry;
@@ -31,7 +30,7 @@ export function normalizePackResult(value, packageName, expectedVersion) {
   if (!isRecord(entry) || entry.name !== packageName) {
     throw new Error(`npm pack result must describe package: ${packageName}`);
   }
-  if (expectedVersion !== undefined && entry.version !== expectedVersion) {
+  if (entry.version !== expectedVersion) {
     throw new Error(`npm pack result for ${packageName} must describe version ${expectedVersion}`);
   }
   const { filename, files } = entry;
@@ -44,5 +43,5 @@ export function normalizePackResult(value, packageName, expectedVersion) {
   ) {
     throw new Error(`npm pack result for ${packageName} must have a files array of non-empty paths`);
   }
-  return { filename, files };
+  return { filename, files, integrity: entry.integrity, size: entry.size };
 }

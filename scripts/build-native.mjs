@@ -23,8 +23,9 @@ if (target.os === "darwin") {
   execFileSync("codesign", ["--force", "--sign", "-", fileURLToPath(source)], { stdio: "inherit" });
   execFileSync("codesign", ["--verify", "--strict", fileURLToPath(source)], { stdio: "inherit" });
 }
-if (target.os === "win32") verifyWindowsRuntime(readFileSync(source), target.cpu);
-if (["failNextWindowsJobAssignment", "openWindowsPinWithoutDebug", "interceptNextWindowsJobInput"].some(name => readFileSync(source).includes(Buffer.from(name)))) {
+const binary = readFileSync(source);
+if (target.os === "win32") verifyWindowsRuntime(binary, target.cpu);
+if (["failNextWindowsJobAssignment", "openWindowsPinWithoutDebug", "interceptNextWindowsJobInput"].some(name => binary.includes(name))) {
   throw new Error("Refusing to stage a fault-injection addon in a platform package");
 }
 copyFileSync(source, new URL(`native/${target.artifact}`, root));

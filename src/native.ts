@@ -1,5 +1,5 @@
 import { inImportContext } from "./native-context.js";
-import { isMusl } from "./linux-libc.js";
+import { isNativePlatform, nativeTargetLabel } from "./native-target.js";
 import { createRequire } from "node:module";
 import { ProcSafeError } from "./errors.js";
 import { requireNativeMethod, type NativeBinding } from "./native-binding.js";
@@ -11,8 +11,7 @@ let binding: NativeBinding | undefined;
 let attempted = false;
 let loadError: unknown;
 let loadOutcome: { reason: ProcSafeNativeStatusReason; code?: string } = { reason: "not-probed" };
-let selectedTarget: string | undefined;
-let targetDescription: string | undefined;
+let selectedTarget: { label: string; packageName?: string } | undefined;
 
 export function getNativeModeSetting(): { mode: ProcSafeNativeMode; source: "PROC_SAFE_NATIVE" | "default" } {
   const setting = process.env.PROC_SAFE_NATIVE;
@@ -23,10 +22,10 @@ export function getNativeModeSetting(): { mode: ProcSafeNativeMode; source: "PRO
   return { mode, source: setting === undefined ? "default" : "PROC_SAFE_NATIVE" };
 }
 
-function classifyLoadFailure(error: unknown, packageName: string): typeof loadOutcome {
+function classifyLoadFailure(error: unknown, packageName: string | undefined): typeof loadOutcome {
   try {
     const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-    if (isMissingNativePackage(error, packageName)) {
+    if (packageName && isMissingNativePackage(error, packageName)) {
       try { require.resolve(packageName); }
       catch (resolutionError) {
         if (isMissingNativePackage(resolutionError, packageName)) {
@@ -44,25 +43,21 @@ function classifyLoadFailure(error: unknown, packageName: string): typeof loadOu
 
 /** Read cached diagnostics without loading native code. */
 export function getNativeDiagnostic(mode = getNativeModeSetting().mode) {
-  const selected = target();
-  const packageName = selected === undefined ? undefined : `@openclaw/proc-safe-${selected}`;
+  const { label, packageName } = target();
   const manifest = require("../package.json") as { optionalDependencies: Record<string, string> };
   return {
     ...loadOutcome,
     ...(mode === "off" ? { reason: "disabled" as const } : {}),
-    target: targetDescription!,
+    target: label,
     packageName,
     packageVersion: packageName === undefined ? undefined : manifest.optionalDependencies[packageName],
   };
 }
 
-function target(): string | undefined {
-  if (targetDescription !== undefined) return selectedTarget;
-  const { platform, arch } = process;
-  const suffix = platform === "linux" ? `-${isMusl() ? "musl" : "gnu"}` : platform === "win32" ? "-msvc" : "";
-  targetDescription = `${platform}-${arch}${suffix}`;
-  if ((arch === "x64" || arch === "arm64") && ["darwin", "freebsd", "win32", "linux"].includes(platform)) {
-    selectedTarget = targetDescription;
+function target() {
+  if (!selectedTarget) {
+    const label = nativeTargetLabel();
+    selectedTarget = isNativePlatform() ? { label, packageName: `@openclaw/proc-safe-${label}` } : { label };
   }
   return selectedTarget;
 }
@@ -74,10 +69,10 @@ function loadBinding(mode: ProcSafeNativeMode, observed?: { read?: () => Identit
   if (!attempted) {
     attempted = true;
     try {
-      const selected = target();
-      if (selected) {
+      const { packageName } = target();
+      if (packageName) {
         binding = inImportContext(() => {
-          const candidate = require(`@openclaw/proc-safe-${selected}`) as NativeBinding;
+          const candidate = require(packageName) as NativeBinding;
           const method = candidate?.readProcessIdentity;
           if (observed) observed.read = () => method;
           loadOutcome = { reason: typeof method === "function" ? "loaded" : "capability-missing" };
@@ -86,7 +81,7 @@ function loadBinding(mode: ProcSafeNativeMode, observed?: { read?: () => Identit
       } else loadOutcome = { reason: "unsupported-target" };
     } catch (error) {
       loadError = error;
-      loadOutcome = classifyLoadFailure(error, `@openclaw/proc-safe-${selectedTarget}`);
+      loadOutcome = classifyLoadFailure(error, selectedTarget?.packageName);
     }
   }
   if (!binding && mode === "require") {
