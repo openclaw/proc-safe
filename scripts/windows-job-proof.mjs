@@ -141,6 +141,27 @@ function inputHash(bytes) {
   for (const b of bytes) hash = (Math.imul(hash, 16777619) ^ b) >>> 0;
   return hash;
 }
+// Keep the same observer and stdio handles alive across both samples.
+async function assertStableHandleCount(pid, operation) {
+  const observer = spawn(fixture, ["handle-count", String(pid)], { stdio: ["pipe", "pipe", "inherit"] });
+  const closed = once(observer, "close");
+  const lines = createInterface({ input: observer.stdout })[Symbol.asyncIterator]();
+  async function count() {
+    observer.stdin.write("count\n");
+    const { value } = await lines.next();
+    assert.match(value, /^\d+$/, "expected a Windows handle count");
+    return Number(value);
+  }
+  try {
+    const before = await count();
+    operation();
+    assert.equal(await count(), before);
+  } finally {
+    observer.stdin.end();
+    assert.deepEqual(await closed, [0, null]);
+  }
+}
+
 async function inputs() {
   const dir = mkdtempSync(join(tmpdir(), "proc-safe-input-"));
   const job = WindowsJob.create();
@@ -262,16 +283,15 @@ async function inputs() {
     } finally { cancelled.close(); }
 
     // Failed launches own and close both private endpoints before propagating.
-    const count = () => Number(execFileSync(fixture, ["handle-count", String(process.pid)], { encoding: "utf8" }).trim());
     // ARM64 Windows retains process-wide handles on the first missing-executable
     // CreateProcessW failure, including with NUL stdin and in an independent
     // Win32 control. Initialize that existing path before measuring pipe cleanup.
     assert.throws(() => job.spawn({ executable: "C:\\missing.exe", commandLine: "missing" }), e => e.code === "operation-failed");
-    const before = count();
-    for (let i = 0; i < 4; i++) {
-      assert.throws(() => job.spawn({ executable: "C:\\missing.exe", commandLine: "missing", stdin: "pipe" }), e => e.code === "operation-failed" && !e.message.includes("proc-safe-input-"));
-    }
-    assert.equal(count(), before);
+    await assertStableHandleCount(process.pid, () => {
+      for (let i = 0; i < 4; i++) {
+        assert.throws(() => job.spawn({ executable: "C:\\missing.exe", commandLine: "missing", stdin: "pipe" }), e => e.code === "operation-failed" && !e.message.includes("proc-safe-input-"));
+      }
+    });
   } finally { job.close(); rmSync(dir, { recursive: true, force: true }); }
 }
 async function inputLifetimes(worker) {
@@ -585,12 +605,11 @@ async function exitedOwners() {
       // Reopening an exited PID would query an image Windows may have already released.
       if (alreadyExited) await new Promise(resolve => setImmediate(resolve));
       assert.equal(retained.identity.exited, true);
-      const count = () => Number(execFileSync(fixture, ["handle-count", String(child.pid)], { encoding: "utf8" }).trim());
-      const beforeCount = count();
-      const beforeJob = isCurrentProcessInJob();
-      assert.throws(() => bindCurrentProcessLifetimeTo(retained), e => e.code === "operation-failed" && e.message.includes("exited"));
-      assert.equal(isCurrentProcessInJob(), beforeJob);
-      assert.equal(count(), beforeCount);
+      await assertStableHandleCount(child.pid, () => {
+        const beforeJob = isCurrentProcessInJob();
+        assert.throws(() => bindCurrentProcessLifetimeTo(retained), e => e.code === "operation-failed" && e.message.includes("exited"));
+        assert.equal(isCurrentProcessInJob(), beforeJob);
+      });
     } finally { retained.close(); child.kill(); await exit; }
   }
 }
