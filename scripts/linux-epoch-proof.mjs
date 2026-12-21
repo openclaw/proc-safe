@@ -14,10 +14,10 @@ async function waitForClockProbe(output) {
 }
 
 export async function proveLinuxEpoch(executable) {
-  const observations = [];
+  let samples = 0;
   const offset = boottimeOffsetNs();
   const readClocks = () => JSON.parse(execFileSync(executable, { encoding: "utf8" }));
-  for (let sample = 0; sample < 32; sample++) {
+  for (; samples < 32; samples++) {
     const bootBefore = offset === 0n ? undefined : readClocks().boottimeMicros;
     const earliest = Date.now() * 1000;
     const child = spawn(executable, ["hold"], { stdio: ["ignore", "pipe", "inherit"] });
@@ -39,11 +39,10 @@ export async function proveLinuxEpoch(executable) {
       assert.ok(identity.startTimeMicros <= latest + tolerance, JSON.stringify({ earliest, latest, identity, clocks }));
       const again = readProcessIdentity(child.pid);
       assert.equal(again.startTimeSinceBootMicros, identity.startTimeSinceBootMicros);
-      observations.push({ earliest, latest, identity, clocks, ticks: Number(ticks) });
     } finally {
       child.kill();
       await closed;
     }
   }
-  return observations;
+  return samples;
 }

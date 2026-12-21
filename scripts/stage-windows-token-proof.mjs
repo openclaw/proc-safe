@@ -5,7 +5,7 @@ export function stageWindowsTokenProof(directory) {
   cpSync(new URL("../dist", import.meta.url), join(directory, "dist"), { recursive: true });
   copyFileSync(new URL("../package.json", import.meta.url), join(directory, "package.json"));
   mkdirSync(join(directory, "src"));
-  copyFileSync(new URL("../src/linux-libc.js", import.meta.url), join(directory, "src", "linux-libc.js"));
+  copyFileSync(new URL("../src/native-target.js", import.meta.url), join(directory, "src", "native-target.js"));
   const scripts = join(directory, "scripts");
   mkdirSync(scripts);
   for (const name of ["windows-token-proof.mjs", "native-targets.mjs", "remove-proof-directory.mjs"]) {

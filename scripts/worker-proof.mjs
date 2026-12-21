@@ -7,5 +7,5 @@ const pid = workerData?.pid ?? process.pid;
 const identity = readProcessIdentity(pid);
 if (readProcessAncestry(pid, { maxDepth: 1 }).chain[0]?.pid !== pid) throw new Error("Worker ancestry failed");
 const ancestry = await proveAncestry();
-const epochSamples = workerData?.epochExecutable ? (await proveLinuxEpoch(workerData.epochExecutable)).length : undefined;
+const epochSamples = workerData?.epochExecutable ? await proveLinuxEpoch(workerData.epochExecutable) : undefined;
 parentPort.postMessage({ identity, epochSamples, ancestryChecks: ancestry.checks, coalition: process.platform === "darwin" ? darwin.readProcessCoalition(process.pid) : undefined });

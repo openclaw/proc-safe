@@ -1,4 +1,4 @@
-import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { Worker } from "node:worker_threads";
 import { prove, proveFlood, FLOOD_SIGNAL_COUNT } from "./systemd-proof-client.mjs";
 import { withSystemdFixture } from "./systemd-proof-fixture.mjs";
@@ -9,9 +9,7 @@ if (!["all", "main", "worker", "flood", "worker-flood"].includes(scenario)) thro
 if (!Number.isSafeInteger(signals) || signals < 0) throw new Error("invalid signal count");
 async function inWorker(input, scenario) {
   const worker = new Worker(new URL("./systemd-proof-client.mjs", import.meta.url), { workerData: { ...input, scenario, signals } });
-  const [[result], [code]] = await Promise.all([once(worker, "message"), once(worker, "exit")]);
-  if (code !== 0) throw new Error(`worker exited ${code}`);
-  return result.passed;
+  return (await readWorkerResult(worker)).passed;
 }
 const started = performance.now();
 try {

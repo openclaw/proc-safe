@@ -1,8 +1,8 @@
-use crate::error::failure;
+use crate::{error::failure, windows::process_error as error};
 use napi::Result;
 use napi_derive::napi;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError},
+    Foundation::{CloseHandle, GetLastError},
     System::{
         Console::GetConsoleWindow,
         Threading::{CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
@@ -32,17 +32,6 @@ fn quote(value: &str) -> String {
     result.extend(std::iter::repeat_n('\\', slashes * 2));
     result.push('"');
     result
-}
-
-fn error(operation: &str, code: u32) -> napi::Error {
-    failure(
-        if code == ERROR_ACCESS_DENIED {
-            "access-denied"
-        } else {
-            "operation-failed"
-        },
-        format!("{operation} failed ({code})"),
-    )
 }
 
 #[napi]

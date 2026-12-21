@@ -49,6 +49,12 @@ function nativeOwner<T extends object, N>(map: WeakMap<T, N>, value: T): N {
   if (!native) throw new ProcSafeError("invalid-argument", "resource is closed or is not an owned resource");
   return native;
 }
+function closeOwner<T extends object, N extends { close(): void }>(map: WeakMap<T, N>, value: T): void {
+  const resource = map.get(value);
+  if (!resource) return;
+  map.delete(value);
+  call(() => resource.close());
+}
 function text(value: string, label: string, empty = false): string {
   if (typeof value !== "string" || (!empty && value.length === 0) || value.includes("\0")) {
     throw new ProcSafeError("invalid-argument", `${label} must be a ${empty ? "" : "nonempty "}string without NUL`);
@@ -60,6 +66,11 @@ function nativeText(value: unknown, label: string, empty = false): string {
     throw new ProcSafeError("invalid-argument", `${label} must be a ${empty ? "" : "nonempty "}well-formed Unicode string without NUL`);
   }
   return value;
+}
+function readAllowBreakaway(options?: { allowBreakaway?: boolean }): boolean {
+  const allow = readOption(options, "allowBreakaway") ?? false;
+  if (typeof allow !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+  return allow;
 }
 function uint(value: number, label: string, min = 0): number {
   if (!Number.isInteger(value) || value < min || value > 0xffffffff) {
@@ -80,8 +91,7 @@ export class WindowsJob implements Disposable {
     if (name !== undefined) nativeText(name, "name");
     const kill = readOption(options, "killOnJobClose") ?? true;
     if (typeof kill !== "boolean") throw new ProcSafeError("invalid-argument", "killOnJobClose must be boolean");
-    const allowBreakaway = readOption(options, "allowBreakaway") ?? false;
-    if (typeof allowBreakaway !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+    const allowBreakaway = readAllowBreakaway(options);
     return new WindowsJob(call(() => native.createWindowsJob(name, kill, allowBreakaway)), key);
   }
   static open(name: string): WindowsJob | null {
@@ -126,10 +136,7 @@ export class WindowsJob implements Disposable {
     return Object.freeze(call(() => nativeOwner(jobs, this).accounting()));
   }
   terminate(exitCode: number): void { uint(exitCode, "exitCode"); call(() => nativeOwner(jobs, this).terminate(exitCode)); }
-  close(): void {
-    const resource = jobs.get(this);
-    if (resource) { jobs.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(jobs, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
@@ -152,10 +159,7 @@ export class WindowsJobChild implements Disposable {
   }
   closeStdin(): void { call(() => nativeOwner(children, this).closeStdin()); }
   exitCode(): number | null { return call(() => nativeOwner(children, this).exitCode()); }
-  close(): void {
-    const resource = children.get(this);
-    if (resource) { children.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(children, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
@@ -196,10 +200,7 @@ export class PinnedProcess implements Disposable {
   get identity(): ProcessIdentity { return Object.freeze(call(() => nativeOwner(pinned, this).identity)); }
   get imagePath(): string { return call(() => nativeOwner(pinned, this).imagePath); }
   get access(): "observe" | "lifetime-owner" | "job-member" { return call(() => nativeOwner(pinned, this).access); }
-  close(): void {
-    const resource = pinned.get(this);
-    if (resource) { pinned.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(pinned, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
@@ -211,8 +212,7 @@ export function retainCurrentProcessJobUntilExit(job: WindowsJob): void {
 }
 /** The verified owner receives the only handle to a fresh job containing this process. */
 export function bindCurrentProcessLifetimeTo(owner: PinnedProcess, options?: { allowBreakaway?: boolean }): void {
-  const allowBreakaway = options?.allowBreakaway ?? false;
-  if (typeof allowBreakaway !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+  const allowBreakaway = readAllowBreakaway(options);
   call(() => nativeOwner(pinned, owner).bindLifetime(allowBreakaway));
 }
 export function isSupported(): boolean { try { binding(); return true; } catch { return false; } }

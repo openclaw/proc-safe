@@ -4,6 +4,7 @@ use crate::{
         ProcessIdentity,
         windows::{read_handle, read_handle_with},
     },
+    windows::win_error,
 };
 use napi::{Result, bindgen_prelude::Buffer};
 use napi_derive::napi;
@@ -102,17 +103,6 @@ fn test_input_interceptor(name: &str) -> Result<Option<std::process::Child>> {
     Ok(Some(child))
 }
 
-fn win_error(operation: &str) -> napi::Error {
-    let code = unsafe { GetLastError() };
-    failure(
-        if code == ERROR_ACCESS_DENIED {
-            "access-denied"
-        } else {
-            "operation-failed"
-        },
-        format!("{operation} failed (Win32 {code})"),
-    )
-}
 fn wide(value: &str) -> Result<Vec<u16>> {
     if value.is_empty() || value.contains('\0') {
         return Err(failure("invalid-argument", "empty string or embedded NUL"));

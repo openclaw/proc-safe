@@ -7,7 +7,7 @@ import { join, normalize, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { inspectFixture } from "./inspection-fixture.mjs";
 import { assertUnallocatedPid } from "./identity-proof-assertions.mjs";
-import { readWorkerResult } from "./worker-result.mjs";
+import { readWorkerResult, verifyInWorker } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { readProcessCommand, listProcesses, isSupported } from "../dist/inspect.js";
@@ -81,11 +81,6 @@ function observe(pid, expected) {
   }
 }
 
-async function workerProof(pid, expected) {
-  const worker = new Worker(new URL(import.meta.url), { workerData: { pid, expected } });
-  assert.equal(await readWorkerResult(worker), "verified");
-}
-
 async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
   const suffix = process.platform === "win32" ? ".exe" : "";
   const launcher = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture${suffix}`, import.meta.url));
@@ -97,7 +92,7 @@ async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
   await inspectFixture(child, async pid => {
     const expected = { executable, args, cwd, emptyArgv0 };
     observe(pid, expected);
-    await workerProof(pid, expected);
+    await verifyInWorker(import.meta.url, { pid, expected });
   });
 }
 
@@ -128,8 +123,7 @@ async function largeArgumentsProof() {
   const child = spawn(fixture, ["--large-argv"], { stdio: ["pipe", "pipe", "inherit"] });
   await inspectFixture(child, async pid => {
     observeLargeArguments(pid);
-    const worker = new Worker(new URL(import.meta.url), { workerData: { pid, largeArguments: true } });
-    assert.equal(await readWorkerResult(worker), "verified");
+    await verifyInWorker(import.meta.url, { pid, largeArguments: true });
   });
 }
 
@@ -211,11 +205,7 @@ async function wow64RangeProof(executable) {
     assert.equal(value, String(child.pid));
     const pid = child.pid;
     observeWow64Range(pid);
-    const worker = new Worker(new URL(import.meta.url), { workerData: { pid, wow64Range: true } });
-    let result;
-    worker.once("message", value => { result = value; });
-    assert.deepEqual(await once(worker, "exit"), [0]);
-    assert.equal(result, "verified");
+    await verifyInWorker(import.meta.url, { pid, wow64Range: true });
   } finally {
     child.stdin.end();
     assert.deepEqual(await closed, [0, null]);
@@ -233,9 +223,7 @@ async function linuxFailureProof(mode) {
     assert.ok(Number.isInteger(pid) && pid > 0);
     outcome = observeLinuxFailure(pid, mode);
     const worker = new Worker(new URL(import.meta.url), { workerData: { pid, linuxFailure: mode } });
-    const exited = once(worker, "exit");
-    assert.deepEqual(await once(worker, "message"), [outcome]);
-    assert.deepEqual(await exited, [0]);
+    assert.deepEqual(await readWorkerResult(worker), outcome);
   } finally {
     if (mode === "--linux-zombie") child.stdin.end("x");
     else child.kill("SIGKILL");
@@ -259,10 +247,7 @@ export async function proveInspection() {
   }
   if (process.platform === "win32") {
     proveCensusOptions();
-    const worker = new Worker(new URL(import.meta.url), { workerData: { censusOptions: true } });
-    const exited = once(worker, "exit");
-    assert.deepEqual(await once(worker, "message"), ["verified"]);
-    assert.deepEqual(await exited, [0]);
+    await verifyInWorker(import.meta.url, { censusOptions: true });
   }
   const cwd = mkdtempSync(join(tmpdir(), "proc-safe-command-"));
   const args = ["spaces stay together", "", 'quote"inside', "trailing\\", "é🦞", "a=b", ""];

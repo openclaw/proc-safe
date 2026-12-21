@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { Worker, isMainThread, parentPort } from "node:worker_threads";
+import { isMainThread, parentPort } from "node:worker_threads";
+import { verifyInWorker } from "./worker-result.mjs";
 import { readProcessAncestry } from "../dist/identity.js";
 import { ProcSafeError } from "../dist/errors.js";
 
@@ -38,10 +38,7 @@ for (const failing of ["maxDepth", "throughPid"]) {
 }
 assert.equal(nativeLoads, 0);
 if (isMainThread) {
-  const worker = new Worker(new URL(import.meta.url));
-  const exited = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await exited, [0]);
+  await verifyInWorker(import.meta.url);
   console.log("init-process rejection precedes native loading on main and Worker");
 } else {
   parentPort.postMessage("verified");

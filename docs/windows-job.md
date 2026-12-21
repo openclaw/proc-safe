@@ -198,7 +198,11 @@ The handle remains open until OS process exit, even if the originating Worker ex
 objects are collected. Dispose becomes a no-op. On failure the unconsumed job remains owned
 by the caller. Using a kill-on-close job means process exit also terminates its descendants.
 
-`bindCurrentProcessLifetimeTo(owner)` creates a fresh kill-on-close job, verifies that the
+`bindCurrentProcessLifetimeTo(owner, options?)` reads `allowBreakaway` once before
+creating a job. If the getter throws, the call raises `operation-failed` with the
+original cause and leaves the owner untouched.
+
+The call creates a fresh kill-on-close job, verifies that the
 pinned owner is still live, duplicates a non-inheritable job handle into it, assigns the
 current process, and closes the local job handle. The remote owner becomes the sole handle
 owner; its exit kills this process and job descendants. No JavaScript job is returned.

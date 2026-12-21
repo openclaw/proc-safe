@@ -1,9 +1,9 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 const { createWindowsJob, openWindowsJob, openPinnedProcess, spawnJobChild } = vi.hoisted(() => ({
   createWindowsJob: vi.fn(),
   openWindowsJob: vi.fn(() => null),
-  openPinnedProcess: vi.fn(() => null),
+  openPinnedProcess: vi.fn<() => { bindLifetime: () => void } | null>(() => null),
   spawnJobChild: vi.fn(() => ({})),
 }));
 vi.mock("../src/native.js", async importOriginal => ({
@@ -20,7 +20,7 @@ vi.mock("node:module", async importOriginal => ({
   createRequire: () => ({ resolve: () => "package/index.js" }),
 }));
 import { spawn } from "node:child_process";
-import { PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
+import { bindCurrentProcessLifetimeTo, PinnedProcess, spawnWindowsProcess, WindowsJob } from "../src/windows-job.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 afterEach(() => Object.defineProperty(process, "platform", platform));
@@ -36,6 +36,20 @@ test("job creation preserves the cause of a failing option before acquiring a jo
     expect(read).toHaveBeenCalledTimes(1);
   }
   expect(createWindowsJob).not.toHaveBeenCalled();
+});
+
+test("lifetime binding preserves a throwing breakaway option before transferring ownership", () => {
+  Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+  const bindLifetime = vi.fn();
+  openPinnedProcess.mockReturnValueOnce({ bindLifetime });
+  const owner = PinnedProcess.open(21, { access: "lifetime-owner" });
+  assert.ok(owner);
+  const cause = new Error("access-denied: caller exception");
+  const read = vi.fn(() => { throw cause; });
+  const options = Object.defineProperty({}, "allowBreakaway", { get: read });
+  expect(() => bindCurrentProcessLifetimeTo(owner, options)).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(bindLifetime).not.toHaveBeenCalled();
 });
 
 test("job creation uses the first observed job name", () => {

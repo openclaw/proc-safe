@@ -51,11 +51,16 @@ pub fn identity(
     })
 }
 
-#[napi]
-pub fn read_process_identity(pid: u32) -> Result<Option<ProcessIdentity>> {
+pub(crate) fn validate_pid(pid: u32) -> Result<()> {
     if pid == 0 || (!cfg!(windows) && pid > i32::MAX as u32) {
         return Err(failure("invalid-argument", "invalid process ID"));
     }
+    Ok(())
+}
+
+#[napi]
+pub fn read_process_identity(pid: u32) -> Result<Option<ProcessIdentity>> {
+    validate_pid(pid)?;
     #[cfg(target_os = "linux")]
     return linux::read(pid);
     #[cfg(target_os = "macos")]

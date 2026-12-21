@@ -7,7 +7,6 @@ import { createServer } from "node:http";
 export async function startConsumerRegistry(artifacts) {
   const packages = new Map();
   const tarballs = new Map();
-  const requests = [];
   for (const { pkg, tarball, integrity } of artifacts) {
     const bytes = readFileSync(tarball);
     const observed = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
@@ -22,7 +21,6 @@ export async function startConsumerRegistry(artifacts) {
   let registry;
   const server = createServer((request, response) => {
     const route = request.url;
-    requests.push({ method: request.method, path: route });
     if (request.method !== "GET") {
       response.writeHead(405).end();
       return;
@@ -62,7 +60,7 @@ export async function startConsumerRegistry(artifacts) {
   });
   registry = `http://127.0.0.1:${server.address().port}`;
   return {
-    registry, requests,
+    registry,
     async close() {
       await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

@@ -1,6 +1,7 @@
 import { ProcSafeError } from "./errors.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeIdentityReader, validatePid } from "./native.js";
+import { isNativePlatform } from "./native-target.js";
 import { readOption } from "./options.js";
 import { walkProcessAncestry } from "./identity-ancestry.js";
 
@@ -21,15 +22,10 @@ export type ProcessAncestry = {
   readonly stoppedBy: "root" | "missing-parent" | "recycled-parent" | "cycle" | "max-depth" | "through-pid" | "unreadable-parent";
 };
 
-function platformSupported(): boolean {
-  return ["darwin", "linux", "win32", "freebsd"].includes(process.platform)
-    && ["x64", "arm64"].includes(process.arch);
-}
-
 /** null means no process has this PID; retained exited processes still have an identity. */
 export function readProcessIdentity(pid: number): ProcessIdentity | null {
   validatePid(pid);
-  if (!platformSupported()) throw new ProcSafeError("unsupported-platform", "process identity is unsupported on this platform");
+  if (!isNativePlatform()) throw new ProcSafeError("unsupported-platform", "process identity is unsupported on this platform");
   const query = getNativeIdentityReader();
   try {
     const result = query(pid);
@@ -55,7 +51,7 @@ export function readProcessAncestry(pid: number, options?: { maxDepth?: number; 
 
 export function isSupported(): boolean {
   try {
-    if (!platformSupported()) return false;
+    if (!isNativePlatform()) return false;
     getNativeIdentityReader();
     return true;
   }

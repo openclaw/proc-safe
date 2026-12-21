@@ -1,5 +1,9 @@
 # API
 
+`@openclaw/proc-safe/filesystem-launch` exports `prepareFilesystemRestrictedLaunch`
+and `FilesystemRestrictedLaunchOptions`. See [Linux filesystem restrictions](filesystem-launch.md)
+for the helper arguments, supported kernels and caller responsibilities.
+
 `@openclaw/proc-safe/windows-token` exports [current-process AppContainer facts](windows-token.md):
 
 ```ts

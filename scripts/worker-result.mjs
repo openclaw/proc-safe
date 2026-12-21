@@ -1,4 +1,10 @@
 import assert from "node:assert/strict";
+import { Worker } from "node:worker_threads";
+
+export async function verifyInWorker(url, workerData) {
+  const worker = new Worker(new URL(url), { workerData });
+  assert.equal(await readWorkerResult(worker), "verified");
+}
 
 // These Workers report once and then exit without a reply from the parent.
 export async function readWorkerResult(worker) {

@@ -15,9 +15,7 @@ pub struct DarwinCoalition {
 
 #[napi]
 pub fn read_process_coalition(pid: u32) -> Result<Option<DarwinCoalition>> {
-    if pid == 0 || pid > i32::MAX as u32 {
-        return Err(failure("invalid-argument", "invalid process ID"));
-    }
+    crate::identity::validate_pid(pid)?;
     let mut ids = [0u64; 5];
     let size = size_of::<[u64; 5]>();
     let actual =

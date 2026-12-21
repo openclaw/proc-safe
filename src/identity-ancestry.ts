@@ -28,9 +28,11 @@ export function walkProcessAncestry(
     try { parent = readIdentity(current.parentPid); }
     catch { return stopped("unreadable-parent"); }
     if (parent === null) return stopped("missing-parent");
-    const sinceBoot = parent.startTimeSinceBootMicros !== undefined && current.startTimeSinceBootMicros !== undefined;
-    const parentStart = sinceBoot ? parent.startTimeSinceBootMicros! : parent.startTimeMicros;
-    const childStart = sinceBoot ? current.startTimeSinceBootMicros! : current.startTimeMicros;
+    const parentBoot = parent.startTimeSinceBootMicros;
+    const childBoot = current.startTimeSinceBootMicros;
+    const sinceBoot = parentBoot !== undefined && childBoot !== undefined;
+    const parentStart = sinceBoot ? parentBoot : parent.startTimeMicros;
+    const childStart = sinceBoot ? childBoot : current.startTimeMicros;
     if (parentStart > childStart) return stopped("recycled-parent");
     if (platform === "linux" && sinceBoot && parentStart === childStart) {
       // The parent PID can be recycled inside one procfs clock tick.

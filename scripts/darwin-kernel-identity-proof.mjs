@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
+import { verifyInWorker } from "./worker-result.mjs";
 import { constants, tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { readProcessIdentity } from "../dist/identity.js";
 
 function prove(probe) {
@@ -25,10 +25,7 @@ if (isMainThread) {
     const probe = join(directory, "probe");
     execFileSync("cc", [fileURLToPath(new URL("../test/fixtures/darwin-kernel-identity.c", import.meta.url)), "-o", probe]);
     prove(probe);
-    const worker = new Worker(new URL(import.meta.url), { workerData: probe });
-    const exited = once(worker, "exit");
-    assert.deepEqual(await once(worker, "message"), ["verified"]);
-    assert.deepEqual(await exited, [0]);
+    await verifyInWorker(import.meta.url, probe);
     console.log("protected Darwin kernel identities verified on main and Worker");
   } finally {
     rmSync(directory, { recursive: true, force: true });

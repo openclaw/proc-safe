@@ -1,4 +1,5 @@
 import { ProcSafeError } from "./errors.js";
+import { readInput } from "./options.js";
 import type { ProcessIdentity } from "./identity.js";
 import type { DarwinCoalition } from "./darwin.js";
 import type { PageCacheResidency } from "./diagnostics.js";
@@ -41,6 +42,14 @@ export interface NativePinnedProcess {
   close(): void;
 }
 
+export interface NativeCommand {
+  executable: string;
+  argv: string[];
+  commandLine?: string;
+  cwd?: string;
+  environment: { key: string; value: string }[];
+}
+
 export interface NativeBinding {
   readCurrentAppContainerSid?(): string | null;
   readProcessIdentity?(pid: number): ProcessIdentity | null;
@@ -58,13 +67,7 @@ export interface NativeBinding {
   systemdSupported?(): boolean;
   connectSystemd?(mode: string, address: string, timeoutMs: number): Promise<NativeSystemdBus>;
   inspectSupported?(): boolean;
-  readProcessCommand?(pid: number, environmentKeys: string[]): {
-    executable: string;
-    argv: string[];
-    commandLine?: string;
-    cwd?: string;
-    environment: { key: string; value: string }[];
-  } | null;
+  readProcessCommand?(pid: number, environmentKeys: string[]): NativeCommand | null;
   listProcesses?(timeoutMs: number, includeCommand: boolean, pids?: number[]): {
     pid: number;
     parentPid?: number;
@@ -72,7 +75,7 @@ export interface NativeBinding {
     state?: ProcessSnapshot["state"];
     owner: ProcessSnapshot["owner"];
     identity?: ProcessIdentity;
-    command?: NonNullable<ReturnType<NonNullable<NativeBinding["readProcessCommand"]>>>;
+    command?: NativeCommand;
   }[];
   createWindowsJob?(name: string | undefined, killOnJobClose: boolean, allowBreakaway?: boolean): NativeJob;
   openWindowsJob?(name: string): NativeJob | null;
@@ -84,9 +87,7 @@ export interface NativeBinding {
 export function requireNativeMethod<K extends keyof NativeBinding>(
   native: NativeBinding | undefined, name: K, unavailable: string, read = () => native?.[name],
 ): Required<NativeBinding>[K] {
-  let method: NativeBinding[K] | undefined;
-  try { method = read(); }
-  catch (cause) { throw new ProcSafeError("operation-failed", `failed to read native method ${name}`, { cause }); }
+  const method = readInput(`native method ${name}`, read);
   if (typeof method !== "function") throw new ProcSafeError("helper-unavailable", unavailable);
   return ((...args: unknown[]) => Reflect.apply(method, native, args)) as Required<NativeBinding>[K];
 }

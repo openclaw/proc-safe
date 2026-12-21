@@ -4,6 +4,7 @@ import { installPinTestBinding } from "./windows-pin-test-binding.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { createInterface } from "node:readline";
 import { mkdtempSync, existsSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,16 +27,14 @@ function launch(job, source, env) {
   return job.spawn({ executable: process.execPath, commandLine: [process.execPath, "-e", source].map(quote).join(" "), env });
 }
 async function drain(child) {
-  let out = Buffer.alloc(0), err = Buffer.alloc(0), outEnd = false, errEnd = false, code;
+  const output = collect(child);
+  let code;
   await until(() => {
-    for (let i = 0; i < 4; i++) {
-      if (!outEnd) { const bytes = child.readStdout(65536); if (bytes === null) outEnd = true; else out = Buffer.concat([out, bytes]); }
-      if (!errEnd) { const bytes = child.readStderr(65536); if (bytes === null) errEnd = true; else err = Buffer.concat([err, bytes]); }
-    }
+    const ended = output.poll();
     code = child.exitCode();
-    return code !== null && outEnd && errEnd;
+    return code !== null && ended;
   });
-  return { out, err, code };
+  return { out: output.out(), err: output.err(), code };
 }
 function host(mode, worker = false, extra = []) {
   const args = [entry, mode, worker ? "worker" : "main", ...extra];
@@ -103,7 +102,7 @@ async function childMode(mode) {
       const result = await drain(child);
       assert.equal(result.code, 259);
       child.close();
-      console.log(result.out.toString().trim());
+      console.log(result.out.trim());
       if (!isMainThread) await once(parentPort, "message");
     }
     if (isMainThread) setInterval(() => {}, 1000);
@@ -112,7 +111,7 @@ async function childMode(mode) {
     retainCurrentProcessJobUntilExit(outer);
     const inner = WindowsJob.create();
     const child = launch(inner, "process.stdout.write('nested')");
-    assert.equal((await drain(child)).out.toString(), "nested");
+    assert.equal((await drain(child)).out, "nested");
     await until(() => inner.accounting().activeProcesses === 0);
     child.close(); inner.close();
     console.log("nested");
@@ -388,7 +387,7 @@ async function doctorOrder(worker, terminate) {
     await until(() => pin.identity.exited && descendant.identity.exited);
     await until(() => outer.accounting().activeProcesses === 0);
     const result = await drain(child);
-    assert.equal(result.code, terminate ? 39 : 0, result.err.toString());
+    assert.equal(result.code, terminate ? 39 : 0, result.err);
   } catch (error) {
     throw new Error(`Doctor nesting proof failed: ${JSON.stringify({
       worker, terminate, pid: child?.pid, exitCode: child?.exitCode(),
@@ -431,7 +430,7 @@ async function operations() {
   assert.deepEqual(job.accounting(), { activeProcesses: 0, totalProcesses: 0, terminatedProcesses: 0 });
   peer.close();
   const membership = job.spawn({ executable: fixture, commandLine: [fixture, "membership"].map(quote).join(" ") });
-  assert.equal((await drain(membership)).out.toString().trim(), "1 true", "admission precedes child execution and creates no console");
+  assert.equal((await drain(membership)).out.trim(), "1 true", "admission precedes child execution and creates no console");
   membership.close();
   assert.throws(() => job.spawn({ executable: "C:\\missing.exe", commandLine: "missing" }), e => e.code === "operation-failed");
   assert.throws(() => job.spawn({ executable: process.execPath, commandLine: "x", env: { PATH: "a", Path: "b" } }), e => e.code === "invalid-argument");
@@ -442,9 +441,9 @@ async function operations() {
   assert.equal(pin.identity.pid, pid);
   assert.ok(job.processIds().includes(pid));
   const result = await drain(child);
-  assert.equal(result.code, 0, result.err.toString());
-  assert.equal(result.out.toString(), "x".repeat(180000));
-  assert.equal(result.err.toString(), "y".repeat(160000));
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.out, "x".repeat(180000));
+  assert.equal(result.err, "y".repeat(160000));
   assert.equal(pin.identity.exited, true);
   await until(() => job.accounting().activeProcesses === 0);
   assert.deepEqual(job.processIds(), []);
@@ -485,7 +484,7 @@ async function operations() {
     const root = tree.spawn({ executable: fixture, commandLine: [fixture, "tree", join(dir, "ready")].map(quote).join(" ") });
     const output = await drain(root);
     assert.equal(output.code, 259);
-    const descendantPid = Number(output.out.toString().trim());
+    const descendantPid = Number(output.out.trim());
     await until(() => existsSync(join(dir, "ready")));
     const descendant = PinnedProcess.open(descendantPid);
     assert.equal(descendant.identity.exited, false);
@@ -578,8 +577,8 @@ async function environments() {
       const c = job.spawn({ executable: fixture, commandLine: [fixture, "environment", ...requested].map(quote).join(" "), env });
       try {
         const observed = await drain(c);
-        assert.equal(observed.code, 0, observed.err.toString());
-        const snapshot = JSON.parse(observed.out.toString());
+        assert.equal(observed.code, 0, observed.err);
+        const snapshot = JSON.parse(observed.out);
         assert.equal(snapshot.requested[sentinel], env === undefined ? "parent-only" : null);
         if (env !== undefined) {
           assert.ok(snapshot.keys.every(key => Object.hasOwn(env, key) || osInjected.has(key)), JSON.stringify(snapshot.keys));
@@ -707,6 +706,11 @@ async function lifetimes(worker) {
   }
 }
 
+async function runInWorker(mode, env) {
+  const worker = new Worker(new URL(import.meta.url), { argv: [mode], env });
+  assert.equal(await readWorkerResult(worker), "passed");
+}
+
 const mode = process.argv[2];
 if (mode === "doctor-order" || mode === "doctor-retain") {
   await doctorOrderChild();
@@ -725,9 +729,7 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
 } else if (mode === "inputs") {
   await inputs();
   if (isMainThread) {
-    const worker = new Worker(new URL(import.meta.url), { argv: ["inputs"] });
-    const exited = once(worker, "exit");
-    await once(worker, "message"); await exited;
+    await runInWorker("inputs");
     await inputLifetimes(false); await inputLifetimes(true);
     for (const worker of [false, true]) for (const terminate of [false, true]) await doctorOrder(worker, terminate);
     console.log(JSON.stringify({ inputs: 2, inputLifetimes: 2, doctorOrder: 4 }));
@@ -735,22 +737,16 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
 } else if (mode === "environments") {
   await environments();
   if (isMainThread) {
-    const worker = new Worker(new URL(import.meta.url), { argv: ["environments"], env: SHARE_ENV });
-    const exited = once(worker, "exit");
-    await once(worker, "message"); await exited;
+    await runInWorker("environments", SHARE_ENV);
     console.log(JSON.stringify({ environments: 2 }));
   } else { parentPort.postMessage("passed"); }
 } else if (mode === "fault-proof") {
   assert.equal(typeof injectAssignmentFailure, "function");
   await accessModes();
-  const worker = new Worker(new URL(import.meta.url), { argv: ["access-proof"] });
-  const exited = once(worker, "exit");
-  await once(worker, "message"); await exited;
+  await runInWorker("access-proof");
   await faultProof(false); await faultProof(true);
   await competingInput();
-  const competitorWorker = new Worker(new URL(import.meta.url), { argv: ["competing-proof"] });
-  const competitorExit = once(competitorWorker, "exit");
-  await once(competitorWorker, "message"); await competitorExit;
+  await runInWorker("competing-proof");
   console.log(JSON.stringify({ faultProof: 2, accessProof: 2, competingInput: 2 }));
 } else if (mode === "competing-proof") {
   await competingInput();
@@ -760,8 +756,7 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
   parentPort.postMessage("passed");
 } else {
   await operations();
-  const worker = new Worker(new URL(import.meta.url), { argv: ["operations"] });
-  await once(worker, "message"); await once(worker, "exit");
+  await runInWorker("operations");
   await lifetimes(false); await lifetimes(true);
   console.log(JSON.stringify({ platform: process.platform, arch: process.arch, passed: 2, lifetimes: 2 }));
 }

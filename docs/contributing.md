@@ -1,7 +1,6 @@
 # Development
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for build commands and [native.md](native.md)
-for platform mechanisms. Each new subpath must stay importable everywhere without native
-initialization. Keep native Rust functions private to the addon and expose named TypeScript
-capabilities with stable errors. Future inspection, supervision, and service-manager capabilities
-belong in separate subpaths rather than an expanding identity module.
+See the [contribution guide](https://github.com/openclaw/proc-safe/blob/main/CONTRIBUTING.md)
+for build commands and [native architecture](native.md) for platform mechanisms.
+Give each capability its own TypeScript subpath and Rust module. Imports must
+work on every platform without initializing the addon.

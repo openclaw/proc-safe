@@ -1,11 +1,10 @@
 import { ProcSafeError } from "./errors.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { readOption } from "./options.js";
-import { requireNativeMethod } from "./native-binding.js";
+import { requireNativeMethod, type NativeCommand } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, isValidPid, validatePid } from "./native.js";
 import type { ProcessIdentity } from "./identity.js";
-import type { NativeBinding } from "./native-binding.js";
 
 export type ProcessCommand = {
   readonly executable: string;
@@ -27,7 +26,7 @@ export type ProcessSnapshot = {
   readonly state?: ProcessState;
 };
 
-function commandResult(result: NonNullable<ReturnType<NonNullable<NativeBinding["readProcessCommand"]>>>): ProcessCommand {
+function commandResult(result: NativeCommand): ProcessCommand {
   return Object.freeze({
     executable: result.executable,
     argv: Object.freeze(result.argv),
@@ -87,8 +86,7 @@ export function readProcessCommand(pid: number, options?: { environmentKeys?: re
     if (!commandSupported()) throw new ProcSafeError("unsupported-platform", "process command inspection requires Darwin, Linux or Windows");
     const query = requireNativeMethod(getNativeBinding(), "readProcessCommand", "native process command inspection is unavailable");
     const result = query(pid, keys);
-    if (result === null) return null;
-    return commandResult(result);
+    return result === null ? null : commandResult(result);
   } catch (error) { throw fromNativeError(error); }
 }
 
