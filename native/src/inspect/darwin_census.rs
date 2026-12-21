@@ -1,4 +1,4 @@
-use super::{ProcessSnapshot, budget::Budget, macos};
+use super::{PID_CAP, ProcessSnapshot, budget::Budget, empty_row, macos};
 use crate::{
     error::{failure, io},
     identity::{macos::KernelRecord, read_process_identity},
@@ -17,18 +17,6 @@ thread_local! {
     /// Runs between a row's topology read and its trailing birth-identity read.
     static BEFORE_TRAILING_IDENTITY: std::cell::RefCell<Option<Hook>> =
         const { std::cell::RefCell::new(None) };
-}
-
-fn empty_row(pid: u32) -> ProcessSnapshot {
-    ProcessSnapshot {
-        pid,
-        parent_pid: None,
-        process_group_id: None,
-        state: None,
-        identity: None,
-        owner: "unknown".into(),
-        command: None,
-    }
 }
 
 fn state(value: u32) -> &'static str {
@@ -130,7 +118,6 @@ pub fn list(
             "process command inspection under Rosetta is unsupported; use native arm64 Node.js or Bun",
         ));
     }
-    const PID_CAP: usize = 65_536;
     let mut pids = vec![0i32; PID_CAP];
     let actual = unsafe {
         libc::proc_listallpids(

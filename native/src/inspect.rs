@@ -30,9 +30,7 @@ pub fn read_process_command(
     pid: u32,
     environment_keys: Vec<String>,
 ) -> Result<Option<ProcessCommand>> {
-    if pid == 0 || (!cfg!(windows) && pid > i32::MAX as u32) {
-        return Err(failure("invalid-argument", "invalid process ID"));
-    }
+    crate::identity::validate_pid(pid)?;
     if environment_keys
         .iter()
         .any(|key| key.is_empty() || key.contains(['\0', '=']))
@@ -58,17 +56,32 @@ pub struct ProcessSnapshot {
     pub command: Option<ProcessCommand>,
 }
 
+#[cfg(any(target_os = "macos", windows))]
+const PID_CAP: usize = 65_536;
+
+#[cfg(any(target_os = "macos", windows))]
+fn empty_row(pid: u32) -> ProcessSnapshot {
+    ProcessSnapshot {
+        pid,
+        parent_pid: None,
+        process_group_id: None,
+        state: None,
+        identity: None,
+        owner: "unknown".into(),
+        command: None,
+    }
+}
+
 #[napi]
 pub fn list_processes(
     timeout_ms: f64,
     include_command: bool,
     pids: Option<Vec<u32>>,
 ) -> Result<Vec<ProcessSnapshot>> {
-    if pids.as_ref().is_some_and(|pids| {
-        pids.iter()
-            .any(|&pid| pid == 0 || (!cfg!(windows) && pid > i32::MAX as u32))
-    }) {
-        return Err(failure("invalid-argument", "invalid process ID"));
+    if let Some(selected) = &pids {
+        for &pid in selected {
+            crate::identity::validate_pid(pid)?;
+        }
     }
     #[cfg(windows)]
     return windows::list(timeout_ms, include_command, pids);
@@ -406,15 +419,16 @@ fn wow64_ranges_can_end_at_but_never_cross_four_gib() {
 mod windows {
     use super::budget::Budget;
     use super::*;
+    use crate::windows::{
+        NtQueryInformationProcess, last_process_error as win_error, open_process,
+    };
     use std::{
         ffi::c_void,
         mem::{size_of, zeroed},
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     };
     use windows_sys::Win32::{
-        Foundation::{
-            CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, GetLastError, HANDLE,
-            LocalFree,
-        },
+        Foundation::{HANDLE, LocalFree},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Security::{EqualSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser},
         System::{
@@ -433,37 +447,6 @@ mod windows {
 
     // A foreign process controls these layouts. Every read is bounded and checked.
     const ENV_LIMIT: usize = 1024 * 1024;
-    struct OwnedHandle(HANDLE);
-    impl Drop for OwnedHandle {
-        fn drop(&mut self) {
-            unsafe {
-                CloseHandle(self.0);
-            }
-        }
-    }
-
-    #[link(name = "ntdll")]
-    unsafe extern "system" {
-        fn NtQueryInformationProcess(
-            process: HANDLE,
-            class: u32,
-            info: *mut c_void,
-            length: u32,
-            actual: *mut u32,
-        ) -> i32;
-    }
-
-    fn win_error(operation: &str) -> napi::Error {
-        let code = unsafe { GetLastError() };
-        failure(
-            if code == ERROR_ACCESS_DENIED {
-                "access-denied"
-            } else {
-                "operation-failed"
-            },
-            format!("{operation} failed ({code})"),
-        )
-    }
 
     fn query(handle: HANDLE, class: u32, bytes: &mut [u8]) -> Result<()> {
         let mut actual = 0;
@@ -729,9 +712,9 @@ mod windows {
         if unsafe { OpenProcessToken(handle, TOKEN_QUERY, &mut token) } == 0 {
             return Err(win_error("OpenProcessToken"));
         }
-        let token = OwnedHandle(token);
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
         let capacity = crate::windows_sid::information_size(
-            token.0,
+            token.as_raw_handle(),
             TokenUser,
             size_of::<TOKEN_USER>(),
             "TokenUser",
@@ -740,7 +723,7 @@ mod windows {
         let mut storage = vec![0usize; (capacity as usize).div_ceil(size_of::<usize>())];
         if unsafe {
             GetTokenInformation(
-                token.0,
+                token.as_raw_handle(),
                 TokenUser,
                 storage.as_mut_ptr().cast(),
                 capacity,
@@ -788,7 +771,6 @@ mod windows {
     ) -> Result<Vec<ProcessSnapshot>> {
         let budget = Budget::new(timeout_ms)?;
         budget.check()?;
-        const PID_CAP: usize = 65_536;
         let mut pids = vec![0u32; PID_CAP];
         let mut actual = 0;
         let capacity_bytes = (PID_CAP * size_of::<u32>()) as u32;
@@ -803,7 +785,7 @@ mod windows {
         }
         budget.check()?;
         pids.truncate(actual as usize / size_of::<u32>());
-        if pids.is_empty() || !pids.contains(&std::process::id()) {
+        if !pids.contains(&std::process::id()) {
             return Err(failure(
                 "incomplete",
                 "Windows process enumeration omitted the caller",
@@ -824,15 +806,7 @@ mod windows {
         let mut rows = Vec::with_capacity(pids.len());
         for pid in pids {
             budget.check()?;
-            let mut row = ProcessSnapshot {
-                pid,
-                parent_pid: None,
-                process_group_id: None,
-                state: None,
-                identity: None,
-                owner: "unknown".into(),
-                command: None,
-            };
+            let mut row = empty_row(pid);
             let mut can_read_command = include_command;
             let mut raw = if include_command {
                 unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid) }
@@ -845,9 +819,9 @@ mod windows {
             }
             if !raw.is_null() {
                 // All facts in a row share this retained object, including across PID exit/reuse.
-                let handle = OwnedHandle(raw);
+                let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
                 if let Some(self_owner) = &self_owner
-                    && let Some(owner) = observed(token_owner(handle.0))?
+                    && let Some(owner) = observed(token_owner(handle.as_raw_handle()))?
                 {
                     row.owner = if unsafe {
                         EqualSid(
@@ -862,11 +836,14 @@ mod windows {
                     };
                 }
                 budget.check()?;
-                row.identity = observed(crate::identity::windows::read_handle(pid, handle.0))?;
+                row.identity = observed(crate::identity::windows::read_handle(
+                    pid,
+                    handle.as_raw_handle(),
+                ))?;
                 row.parent_pid = row.identity.as_ref().map(|identity| identity.parent_pid);
                 budget.check()?;
                 if can_read_command {
-                    row.command = observed(read_handle(pid, handle.0, &[]))?;
+                    row.command = observed(read_handle(pid, handle.as_raw_handle(), &[]))?;
                 }
             }
             budget.check()?;
@@ -877,15 +854,10 @@ mod windows {
     }
 
     pub fn read(pid: u32, keys: &[String]) -> Result<Option<ProcessCommand>> {
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, pid) };
-        if raw.is_null() {
-            if unsafe { GetLastError() } == ERROR_INVALID_PARAMETER {
-                return Ok(None);
-            }
-            return Err(win_error("OpenProcess"));
-        }
-        let handle = OwnedHandle(raw);
-        read_handle(pid, handle.0, keys).map(Some)
+        let Some(handle) = open_process(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)? else {
+            return Ok(None);
+        };
+        read_handle(pid, handle.as_raw_handle(), keys).map(Some)
     }
 
     fn read_handle(pid: u32, handle: HANDLE, keys: &[String]) -> Result<ProcessCommand> {

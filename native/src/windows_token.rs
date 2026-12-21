@@ -1,4 +1,4 @@
-use crate::error::failure;
+use crate::{error::failure, windows::win_error};
 use napi::Result;
 use napi_derive::napi;
 use std::{
@@ -7,25 +7,13 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{ERROR_ACCESS_DENIED, GetLastError, LocalFree},
+    Foundation::LocalFree,
     Security::{
         Authorization::ConvertSidToStringSidW, GetTokenInformation, IsValidSid,
         TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY, TokenAppContainerSid, TokenIsAppContainer,
     },
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
-
-fn win_error(operation: &str) -> napi::Error {
-    let code = unsafe { GetLastError() };
-    failure(
-        if code == ERROR_ACCESS_DENIED {
-            "access-denied"
-        } else {
-            "operation-failed"
-        },
-        format!("{operation} failed (Win32 {code})"),
-    )
-}
 
 fn app_container_flag(returned: u32, value: u32) -> Result<bool> {
     if returned != size_of::<u32>() as u32 {
