@@ -194,12 +194,16 @@ fn main() {
                 )
             };
             assert!(!process.is_null());
-            let mut count = 0;
-            assert_ne!(unsafe { GetProcessHandleCount(process, &mut count) }, 0);
+            for request in io::stdin().lock().lines() {
+                assert_eq!(request.unwrap(), "count");
+                let mut count = 0;
+                assert_ne!(unsafe { GetProcessHandleCount(process, &mut count) }, 0);
+                println!("{count}");
+                io::stdout().flush().unwrap();
+            }
             unsafe {
                 CloseHandle(process);
             }
-            println!("{count}");
         }
         "membership" => {
             let mut inside = 0;

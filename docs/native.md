@@ -80,7 +80,9 @@ read failures are restricted. See [identity and visibility](identity.md).
 
 FreeBSD CI uses 14.4. Its major-line pkg installation must pass runtime admission
 before native proof: the actual Node executable must match the guest platform,
-architecture, selected major, and patched matrix floor (22.23.4 or 24.22.1).
+architecture, selected major, and patched matrix floor. The x64 guest requires
+22.24.0 or 24.24.0. The arm64 package catalog trails x64, so its floors are
+22.23.5 and 24.22.3.
 Newer stable patches in that selected major are accepted and the actual identity
 is logged. An older package fails with pkg-upgrade guidance; a matrix label alone
 is not evidence of the installed patch.

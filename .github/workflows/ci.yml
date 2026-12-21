@@ -54,11 +54,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.23.4", "24.22.1"]
+        node: ["22.24.0", "24.24.0"]
         include:
-          - node: "22.23.4"
+          - node: "22.24.0"
             node-major: 22
-          - node: "24.22.1"
+          - node: "24.24.0"
             node-major: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -77,7 +77,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo install cargo-audit --version 0.22.2 --locked
+      - run: cargo install cargo-audit --version 0.23.0 --locked
       - run: cargo audit --deny warnings
   native:
     if: ${{ !inputs.consumer_diagnostic }}
@@ -96,14 +96,14 @@ jobs:
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
           architecture: x64
       - name: Install x64 Bun without warming it
         if: inputs.consumer_installer != 'setup-bun'
         run: |
-          curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-x64.zip" -o "$RUNNER_TEMP/bun-x64.zip"
+          curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip" -o "$RUNNER_TEMP/bun-x64.zip"
           unzip -q "$RUNNER_TEMP/bun-x64.zip" -d "$RUNNER_TEMP/bun-x64"
           echo "$RUNNER_TEMP/bun-x64/bun-darwin-x64" >> "$GITHUB_PATH"
       - name: Install and verify x64 Bun with the standard installer
@@ -111,8 +111,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         timeout-minutes: 2
         with:
-          bun-version: 1.4.4
-          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-x64.zip
+          bun-version: 1.5.0
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip
           no-cache: true
       - name: Verify Node architecture and identify the Bun executable
         shell: bash
@@ -137,7 +137,7 @@ jobs:
             ? join(homedir(), '.bun/bin/bun') : join(process.env.RUNNER_TEMP, 'bun-x64/bun-darwin-x64/bun'));
           assert.equal(realpathSync(binary), expected, 'expected pinned Bun executable');
           const sha256 = createHash('sha256').update(readFileSync(binary)).digest('hex');
-          assert.equal(sha256, 'c35307c7d45d65c5a385a58c4a6cb0bb9499e4e626abdee207c177a77ba666ab', 'same Bun 1.4.4 bytes as the package diagnostic');
+          assert.equal(sha256, 'c446966a6e02f8c630c70668432c847c5a2e1638d0495bcd29ba48db4debba5d', 'same Bun 1.5.0 bytes as the package diagnostic');
           console.log(JSON.stringify({ executable: 'bun-darwin-x64', sha256 }));
           NODE
       - name: Check cold Bun startup without package imports
@@ -166,7 +166,7 @@ jobs:
             writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
             const args = ['--eval', `
               console.log(JSON.stringify({ phase: 'startup-entry', runtime: process.versions.bun, arch: process.arch }));
-              if (process.versions.bun !== '1.4.4' || process.arch !== 'x64') throw new Error('unexpected Bun runtime');
+              if (process.versions.bun !== '1.5.0' || process.arch !== 'x64') throw new Error('unexpected Bun runtime');
             `];
             const withArch = process.env.STARTUP_LAUNCH === 'arch';
             delete env.STARTUP_LAUNCH;
