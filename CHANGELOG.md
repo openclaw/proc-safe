@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the original cause as `operation-failed` when the Windows lifetime binding’s `allowBreakaway` getter throws, before transferring a job handle.
+
 - Preserve trailing backslashes in a quote-free `argv0` alias passed to a Windows breakaway payload.
 
 - Keep process headers out of macOS startup diagnostics when a process name contains the call graph marker. Sample collection skips non-regular output and caps reads at one MiB plus one overflow byte.

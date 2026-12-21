@@ -61,6 +61,11 @@ function nativeText(value: unknown, label: string, empty = false): string {
   }
   return value;
 }
+function readAllowBreakaway(options?: { allowBreakaway?: boolean }): boolean {
+  const allow = readOption(options, "allowBreakaway") ?? false;
+  if (typeof allow !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+  return allow;
+}
 function uint(value: number, label: string, min = 0): number {
   if (!Number.isInteger(value) || value < min || value > 0xffffffff) {
     throw new ProcSafeError("invalid-argument", `${label} must be an unsigned 32-bit integer${min ? " greater than zero" : ""}`);
@@ -80,8 +85,7 @@ export class WindowsJob implements Disposable {
     if (name !== undefined) nativeText(name, "name");
     const kill = readOption(options, "killOnJobClose") ?? true;
     if (typeof kill !== "boolean") throw new ProcSafeError("invalid-argument", "killOnJobClose must be boolean");
-    const allowBreakaway = readOption(options, "allowBreakaway") ?? false;
-    if (typeof allowBreakaway !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+    const allowBreakaway = readAllowBreakaway(options);
     return new WindowsJob(call(() => native.createWindowsJob(name, kill, allowBreakaway)), key);
   }
   static open(name: string): WindowsJob | null {
@@ -211,8 +215,7 @@ export function retainCurrentProcessJobUntilExit(job: WindowsJob): void {
 }
 /** The verified owner receives the only handle to a fresh job containing this process. */
 export function bindCurrentProcessLifetimeTo(owner: PinnedProcess, options?: { allowBreakaway?: boolean }): void {
-  const allowBreakaway = options?.allowBreakaway ?? false;
-  if (typeof allowBreakaway !== "boolean") throw new ProcSafeError("invalid-argument", "allowBreakaway must be boolean");
+  const allowBreakaway = readAllowBreakaway(options);
   call(() => nativeOwner(pinned, owner).bindLifetime(allowBreakaway));
 }
 export function isSupported(): boolean { try { binding(); return true; } catch { return false; } }
