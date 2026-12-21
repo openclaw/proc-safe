@@ -49,6 +49,12 @@ function nativeOwner<T extends object, N>(map: WeakMap<T, N>, value: T): N {
   if (!native) throw new ProcSafeError("invalid-argument", "resource is closed or is not an owned resource");
   return native;
 }
+function closeOwner<T extends object, N extends { close(): void }>(map: WeakMap<T, N>, value: T): void {
+  const resource = map.get(value);
+  if (!resource) return;
+  map.delete(value);
+  call(() => resource.close());
+}
 function text(value: string, label: string, empty = false): string {
   if (typeof value !== "string" || (!empty && value.length === 0) || value.includes("\0")) {
     throw new ProcSafeError("invalid-argument", `${label} must be a ${empty ? "" : "nonempty "}string without NUL`);
@@ -130,10 +136,7 @@ export class WindowsJob implements Disposable {
     return Object.freeze(call(() => nativeOwner(jobs, this).accounting()));
   }
   terminate(exitCode: number): void { uint(exitCode, "exitCode"); call(() => nativeOwner(jobs, this).terminate(exitCode)); }
-  close(): void {
-    const resource = jobs.get(this);
-    if (resource) { jobs.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(jobs, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
@@ -156,10 +159,7 @@ export class WindowsJobChild implements Disposable {
   }
   closeStdin(): void { call(() => nativeOwner(children, this).closeStdin()); }
   exitCode(): number | null { return call(() => nativeOwner(children, this).exitCode()); }
-  close(): void {
-    const resource = children.get(this);
-    if (resource) { children.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(children, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
@@ -200,10 +200,7 @@ export class PinnedProcess implements Disposable {
   get identity(): ProcessIdentity { return Object.freeze(call(() => nativeOwner(pinned, this).identity)); }
   get imagePath(): string { return call(() => nativeOwner(pinned, this).imagePath); }
   get access(): "observe" | "lifetime-owner" | "job-member" { return call(() => nativeOwner(pinned, this).access); }
-  close(): void {
-    const resource = pinned.get(this);
-    if (resource) { pinned.delete(this); call(() => resource.close()); }
-  }
+  close(): void { closeOwner(pinned, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 

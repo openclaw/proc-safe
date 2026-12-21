@@ -1,5 +1,5 @@
 import { ProcSafeError } from "./errors.js";
-import { requireNativeMethods } from "./native-binding.js";
+import { requireNativeMethod, requireNativeMethods } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { getNativeBinding, validatePid } from "./native.js";
 
@@ -64,8 +64,8 @@ export function collectOwnedChildExit(target: number | "all-owned"): CollectedCh
   if (target !== "all-owned") validatePid(target);
   if (process.platform !== "linux") throw new ProcSafeError("unsupported-platform", "child reaping requires Linux");
   try {
-    const native = requireNativeMethods(getNativeBinding(), ["collectOwnedChildExit"], "native child exit collection is unavailable");
-    const result = native.collectOwnedChildExit(target === "all-owned" ? undefined : target);
+    const collect = requireNativeMethod(getNativeBinding(), "collectOwnedChildExit", "native child exit collection is unavailable");
+    const result = collect(target === "all-owned" ? undefined : target);
     return result.kind === "reaped"
       ? Object.freeze({ kind: "reaped", pid: result.pid }) : Object.freeze({ kind: result.kind });
   } catch (error) { throw fromNativeError(error); }

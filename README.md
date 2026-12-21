@@ -1,4 +1,4 @@
-# 🧬 @openclaw/proc-safe
+# @openclaw/proc-safe
 
 ![proc-safe banner](docs/assets/readme-banner.jpg)
 
@@ -7,34 +7,25 @@
 [![node](https://img.shields.io/node/v/@openclaw/proc-safe.svg?color=2dd4bf)](https://nodejs.org)
 [![license](https://img.shields.io/badge/license-MIT-2dd4bf.svg)](LICENSE)
 
-Race-resistant process primitives for Node.js: who is this PID really, what is it running,
-which children are mine, and how do I make sure they die with me.
-
-Node gives you `process.kill(pid, 0)` and `child_process`. That answers "does *a* process with
-this number exist right now", which is the wrong question for lock files, supervisors, and
-cleanup code. PIDs get reused. Children get adopted. Windows has no process groups. Exit codes
-lie when a job is terminated. proc-safe answers the right questions with small, typed,
-native-backed capabilities — the process sibling of
-[`@openclaw/fs-safe`](https://github.com/openclaw/fs-safe).
+Typed process identity, inspection and supervision for Node.js and Bun.
+PIDs can be reused. A lock owner recorded with its birth time gives a supervisor
+another way to distinguish the original process from a replacement.
 
 ```ts
 import { readProcessIdentity } from "@openclaw/proc-safe/identity";
 
-// Record who owns a lock: pid + birth time, not just a pid.
-const owner = readProcessIdentity(process.pid)!;
+const owner = readProcessIdentity(process.pid);
+if (!owner) throw new Error("Missing lock owner");
 
-// Later, possibly in another process:
+// Compare snapshots from the same boot in the same clock domain.
 const current = readProcessIdentity(owner.pid);
-const sameProcess =
-  current !== null &&
-  !current.exited &&
-  (current.startTimeSinceBootMicros ?? current.startTimeMicros) ===
-    (owner.startTimeSinceBootMicros ?? owner.startTimeMicros);
+const clock = current?.startTimeSinceBootMicros !== undefined && owner.startTimeSinceBootMicros !== undefined
+  ? "startTimeSinceBootMicros" : "startTimeMicros";
+const matches = current !== null && !current.exited && current[clock] === owner[clock];
 ```
 
-No runtime downloads, postinstall scripts, shell fallbacks, or FFI engine. Capabilities expose narrow TypeScript APIs backed by Rust. Native addons load on first use,
-never at import time; filesystem-restricted launch prepares a packaged exec helper for your
-existing supervisor.
+A match is a snapshot. Two processes can start in the same Linux clock tick,
+and the PID can change hands after a read. See [identity and visibility](docs/identity.md).
 
 ## Contents
 
@@ -64,7 +55,7 @@ Every capability is its own subpath, so you only load what you use.
 | Subpath | What it answers | Platforms |
 |---|---|---|
 | [`/filesystem-launch`](docs/filesystem-launch.md) | Prepare a filesystem-restricted exec for an existing supervisor | Linux, Landlock ABI 3+ |
-| [`/identity`](docs/identity.md) | Who is this PID: parent, exact birth time, exited-but-retained state, ancestry | Darwin, Linux, Windows, FreeBSD |
+| [`/identity`](docs/identity.md) | Parent, birth time and resolution, retained exit state, ancestry | Darwin, Linux, Windows, FreeBSD |
 | [`/inspect`](docs/inspect.md) | Executable, argv, selected env keys; Darwin/Windows process census with parentage and ownership; Darwin groups and state | Darwin, Linux, Windows |
 | [`/windows-token`](docs/windows-token.md) | Is this process in an AppContainer, and which SID identifies it | Windows |
 | [`/windows-job`](docs/windows-job.md) | Spawn into a Job atomically, explicitly break away with inherited pipes, tie your lifetime to another process | Windows |
@@ -81,7 +72,7 @@ checks kernel support at launch and exits before starting the target if it canno
 
 ## Three outcomes, never guess
 
-Process questions have a third answer that most APIs hide: *I couldn't tell*. proc-safe keeps it:
+For `readProcessIdentity`, distinguish three outcomes.
 
 - **A value** — the observation succeeded.
 - **`null`** — the process *provably* does not exist.
@@ -145,9 +136,9 @@ Details and migration from the former array return: [identity and visibility](do
 ## Command inspection and process census
 
 ```ts
-import { readProcessCommand, listProcesses } from "@openclaw/proc-safe/inspect";
+import { readProcessCommand } from "@openclaw/proc-safe/inspect";
 
-const command = readProcessCommand(pid, { environmentKeys: ["MY_SERVICE_ID"] });
+const command = readProcessCommand(process.pid, { environmentKeys: ["MY_SERVICE_ID"] });
 // { executable, argv, cwd?, commandLine?, environment: { MY_SERVICE_ID?: string } }
 ```
 
@@ -164,10 +155,10 @@ Linux and FreeBSD census remains unsupported. [Command inspection and census](do
 import { WindowsJob, PinnedProcess, bindCurrentProcessLifetimeTo } from "@openclaw/proc-safe/windows-job";
 
 using job = WindowsJob.create();                       // kill-on-close by default
-const child = job.spawn({ executable: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd /c build.cmd" });
+using child = job.spawn({ executable: "C:\\Windows\\System32\\cmd.exe", commandLine: "cmd /c build.cmd" });
 
-// Die together with the process that launched us, without ever touching a HANDLE.
-const owner = PinnedProcess.open(launcherPid, { access: "lifetime-owner", expect: { startTimeMicros } });
+// Use the launcher PID and birth time recorded at startup.
+using owner = PinnedProcess.open(launcherPid, { access: "lifetime-owner", expect: { startTimeMicros } });
 if (owner) bindCurrentProcessLifetimeTo(owner);
 ```
 
@@ -256,8 +247,8 @@ Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are tag-driven with npm provenance; see
-[RELEASE-PREREQS.md](RELEASE-PREREQS.md).
+See the [contribution guide](https://github.com/openclaw/proc-safe/blob/main/CONTRIBUTING.md)
+and [release prerequisites](https://github.com/openclaw/proc-safe/blob/main/RELEASE-PREREQS.md).
 
 ## License
 

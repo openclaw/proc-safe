@@ -6,7 +6,7 @@ import {
   registryVersionUrl,
 } from "../scripts/npm-registry-verification.mjs";
 
-export type TestArtifact = {
+type TestArtifact = {
   integrity: string;
   name: string;
   size: number;

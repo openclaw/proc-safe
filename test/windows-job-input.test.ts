@@ -20,6 +20,20 @@ afterEach(() => {
 });
 const options = { executable: "example.exe", commandLine: "example.exe" };
 
+test("closing a job relinquishes ownership before a reentrant or failing native close", () => {
+  const job = WindowsJob.create();
+  const cause = new Error("native close failed");
+  mocks.job.close.mockImplementationOnce(() => {
+    job.close();
+    throw cause;
+  });
+  expect(() => job.close()).toThrow(expect.objectContaining({ code: "operation-failed", cause }));
+  job[Symbol.dispose]();
+  expect(mocks.job.close).toHaveBeenCalledTimes(1);
+  expect(() => job.spawn(options)).toThrow(expect.objectContaining({ code: "invalid-argument" }));
+  expect(mocks.job.spawn).not.toHaveBeenCalled();
+});
+
 test("unsupported stdin fails before native spawn", () => {
   const job = WindowsJob.create();
   // @ts-expect-error runtime validation for JavaScript callers

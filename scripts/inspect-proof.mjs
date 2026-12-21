@@ -81,7 +81,6 @@ function observe(pid, expected) {
   }
 }
 
-
 async function childProof(executable, launch, args, cwd, emptyArgv0 = false) {
   const suffix = process.platform === "win32" ? ".exe" : "";
   const launcher = fileURLToPath(new URL(`../target/${hostNativeTarget().rust}/release/proc-safe-inspect-fixture${suffix}`, import.meta.url));
