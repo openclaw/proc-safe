@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
+import { verifyInWorker } from "./worker-result.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { ProcSafeError } from "../dist/errors.js";
 import { isSupported, listProcesses, readProcessCommand } from "../dist/inspect.js";
 import { readProcessIdentity } from "../dist/identity.js";
@@ -53,10 +53,7 @@ if (!isMainThread) {
   const probe = process.argv[3];
   const expected = process.argv[4] ?? "denied";
   observe(probe, expected);
-  const worker = new Worker(new URL(import.meta.url), { workerData: { probe, expected } });
-  const exited = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await exited, [0]);
+  await verifyInWorker(import.meta.url, { probe, expected });
   console.log(JSON.stringify({ platform: process.platform, arch: process.arch, runtime: process.versions.bun ? "bun" : "node", translationQuery: expected, passed: 2 }));
 } else {
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-seatbelt-"));

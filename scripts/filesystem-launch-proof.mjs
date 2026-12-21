@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,9 +142,6 @@ async function prove() {
 await prove();
 if (isMainThread) {
   const worker = new Worker(new URL(import.meta.url));
-  const closed = once(worker, "exit");
-  const message = once(worker, "message");
-  assert.deepEqual(await message, ["passed"]);
-  assert.deepEqual(await closed, [0]);
+  assert.equal(await readWorkerResult(worker), "passed");
   console.log("filesystem launch: main and Worker passed");
 } else parentPort.postMessage("passed");

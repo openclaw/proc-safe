@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { isMainThread, Worker, workerData, parentPort } from "node:worker_threads";
 import { SystemdBus } from "../dist/systemd.js";
 import { ProcSafeError } from "../dist/errors.js";
@@ -32,9 +32,7 @@ if (isMainThread) {
   const input = { username: process.argv[2], uid: Number(process.argv[3]) };
   const mainPassed = await prove(input);
   const worker = new Worker(new URL(import.meta.url), { workerData: input });
-  const ended = once(worker, "exit");
-  const [workerPassed] = await once(worker, "message");
-  assert.deepEqual(await ended, [0]);
+  const workerPassed = await readWorkerResult(worker);
   console.log(JSON.stringify({ bridge: "cross-user", mainPassed, workerPassed }));
 } else {
   parentPort.postMessage(await prove(workerData));

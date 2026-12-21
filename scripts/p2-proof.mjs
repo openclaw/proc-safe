@@ -4,7 +4,7 @@ import { closeSync, ftruncateSync, mkdtempSync, openSync, readSync, rmSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import * as diagnostics from "../dist/diagnostics.js";
 import * as fixtures from "../dist/test-support.js";
@@ -52,12 +52,8 @@ function seccomp() {
   return "seccomp-denies-groups";
 }
 
-async function inWorker(mode) {
-  const worker = new Worker(self, { workerData: mode });
-  const ended = once(worker, "exit");
-  const [result] = await once(worker, "message");
-  assert.deepEqual(await ended, [0]);
-  return result;
+function inWorker(mode) {
+  return readWorkerResult(new Worker(self, { workerData: mode }));
 }
 
 if (!isMainThread) {

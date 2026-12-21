@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { verifyInWorker } from "./worker-result.mjs";
 import { fileURLToPath } from "node:url";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { ProcSafeError } from "../dist/errors.js";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
 import { readProcessCommand, listProcesses } from "../dist/inspect.js";
@@ -18,18 +18,12 @@ function assertDenied(pid) {
   }
 }
 
-export async function provePermissionDenied(pid) {
-  assertDenied(pid);
-  const worker = new Worker(new URL(import.meta.url), { workerData: { pid } });
-  const exit = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await exit, [0]);
-}
-
 if (!isMainThread) {
   assertDenied(workerData.pid);
   parentPort.postMessage("verified");
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  await provePermissionDenied(Number(process.argv[2]));
+  const pid = Number(process.argv[2]);
+  assertDenied(pid);
+  await verifyInWorker(import.meta.url, { pid });
   console.log("permission denial verified on main and Worker");
 }

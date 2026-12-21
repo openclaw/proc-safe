@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import { verifyInWorker } from "./worker-result.mjs";
 import { listProcesses } from "../dist/inspect.js";
 import { readProcessIdentity } from "../dist/identity.js";
 import { hostNativeTarget } from "./native-targets.mjs";
@@ -81,10 +82,7 @@ function observe({ pid, parentPid, state }) {
 
 async function proveBoth(observation) {
   observe(observation);
-  const worker = new Worker(new URL(import.meta.url), { workerData: observation });
-  const exited = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await exited, [0]);
+  await verifyInWorker(import.meta.url, observation);
 }
 
 async function proveExiting(child, lines, pid) {

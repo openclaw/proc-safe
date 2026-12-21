@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMainThread, parentPort, workerData } from "node:worker_threads";
+import { verifyInWorker } from "./worker-result.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
 
@@ -28,10 +29,7 @@ assert.ok(ancestry.chain.every(identity => identity.pid > 1));
 assert.equal(ancestry.complete, false);
 assert.equal(ancestry.stoppedBy, "unreadable-parent");
 if (isMainThread) {
-  const worker = new Worker(new URL(import.meta.url), { workerData: { pid } });
-  const exit = once(worker, "exit");
-  assert.deepEqual(await once(worker, "message"), ["verified"]);
-  assert.deepEqual(await exit, [0]);
+  await verifyInWorker(import.meta.url, { pid });
   await import("./runtime-proof.mjs");
   console.log(JSON.stringify({ proof: "restricted-visibility", platform: process.platform, passed: true }));
 } else {

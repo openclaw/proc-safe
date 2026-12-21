@@ -4,6 +4,7 @@ import { installPinTestBinding } from "./windows-pin-test-binding.mjs";
 import { ProcSafeError } from "../dist/errors.js";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { readWorkerResult } from "./worker-result.mjs";
 import { createInterface } from "node:readline";
 import { mkdtempSync, existsSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -707,6 +708,11 @@ async function lifetimes(worker) {
   }
 }
 
+async function runInWorker(mode, env) {
+  const worker = new Worker(new URL(import.meta.url), { argv: [mode], env });
+  assert.equal(await readWorkerResult(worker), "passed");
+}
+
 const mode = process.argv[2];
 if (mode === "doctor-order" || mode === "doctor-retain") {
   await doctorOrderChild();
@@ -725,9 +731,7 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
 } else if (mode === "inputs") {
   await inputs();
   if (isMainThread) {
-    const worker = new Worker(new URL(import.meta.url), { argv: ["inputs"] });
-    const exited = once(worker, "exit");
-    await once(worker, "message"); await exited;
+    await runInWorker("inputs");
     await inputLifetimes(false); await inputLifetimes(true);
     for (const worker of [false, true]) for (const terminate of [false, true]) await doctorOrder(worker, terminate);
     console.log(JSON.stringify({ inputs: 2, inputLifetimes: 2, doctorOrder: 4 }));
@@ -735,22 +739,16 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
 } else if (mode === "environments") {
   await environments();
   if (isMainThread) {
-    const worker = new Worker(new URL(import.meta.url), { argv: ["environments"], env: SHARE_ENV });
-    const exited = once(worker, "exit");
-    await once(worker, "message"); await exited;
+    await runInWorker("environments", SHARE_ENV);
     console.log(JSON.stringify({ environments: 2 }));
   } else { parentPort.postMessage("passed"); }
 } else if (mode === "fault-proof") {
   assert.equal(typeof injectAssignmentFailure, "function");
   await accessModes();
-  const worker = new Worker(new URL(import.meta.url), { argv: ["access-proof"] });
-  const exited = once(worker, "exit");
-  await once(worker, "message"); await exited;
+  await runInWorker("access-proof");
   await faultProof(false); await faultProof(true);
   await competingInput();
-  const competitorWorker = new Worker(new URL(import.meta.url), { argv: ["competing-proof"] });
-  const competitorExit = once(competitorWorker, "exit");
-  await once(competitorWorker, "message"); await competitorExit;
+  await runInWorker("competing-proof");
   console.log(JSON.stringify({ faultProof: 2, accessProof: 2, competingInput: 2 }));
 } else if (mode === "competing-proof") {
   await competingInput();
@@ -760,8 +758,7 @@ if (mode === "doctor-order" || mode === "doctor-retain") {
   parentPort.postMessage("passed");
 } else {
   await operations();
-  const worker = new Worker(new URL(import.meta.url), { argv: ["operations"] });
-  await once(worker, "message"); await once(worker, "exit");
+  await runInWorker("operations");
   await lifetimes(false); await lifetimes(true);
   console.log(JSON.stringify({ platform: process.platform, arch: process.arch, passed: 2, lifetimes: 2 }));
 }

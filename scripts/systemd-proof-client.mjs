@@ -161,6 +161,6 @@ export async function proveFlood({ fixtureAddress, fixturePid }, signals = FLOOD
   } finally { await bus.close(); }
 }
 if (!isMainThread) {
-  try { parentPort.postMessage({ passed: workerData.scenario === "worker-flood" ? await proveFlood(workerData, workerData.signals) : await prove(workerData) }); }
-  catch (error) { throw error; }
+  const passed = workerData.scenario === "worker-flood" ? await proveFlood(workerData, workerData.signals) : await prove(workerData);
+  parentPort.postMessage({ passed });
 }
