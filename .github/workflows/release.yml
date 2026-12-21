@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
       - run: git fetch --no-tags origin main
       - run: node scripts/validate-release.mjs
         env:
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -98,9 +98,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
       - run: pnpm install --frozen-lockfile
-      - run: npm install --global npm@12.0.2
+      - run: npm install --global npm@12.2.3
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: release-package
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -163,21 +163,21 @@ jobs:
           if ! arch -x86_64 /usr/bin/true; then
             sudo softwareupdate --install-rosetta --agree-to-license
           fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
           architecture: ${{ matrix.arch }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         if: runner.os != 'macOS' || matrix.arch != 'x64'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: Install and verify x64 Bun for Rosetta consumers
         if: runner.os == 'macOS' && matrix.arch == 'x64'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         timeout-minutes: 2
         with:
-          bun-version: 1.4.4
-          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-x64.zip
+          bun-version: 1.5.0
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip
           no-cache: true
       - name: Verify real runner architecture
         run: node -e "if(process.arch !== '${{ matrix.arch }}') throw new Error('wrong runner architecture')"

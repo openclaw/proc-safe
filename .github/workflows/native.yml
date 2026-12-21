@@ -11,12 +11,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.23.4", "24.22.1"]
+        node: ["22.24.0", "24.24.0"]
         label: [linux-x64-gnu, linux-arm64-gnu, darwin-arm64, win32-x64-msvc, win32-arm64-msvc]
         include:
-          - node: "22.23.4"
+          - node: "22.24.0"
             node-major: 22
-          - node: "24.22.1"
+          - node: "24.24.0"
             node-major: 24
           - label: linux-x64-gnu
             os: ubuntu-latest
@@ -80,7 +80,7 @@ jobs:
           test "$minimum" = '${{ matrix.macos-minimum }}'
           codesign --verify --strict native/proc-safe-native.darwin-${{ matrix.arch }}.node
       - name: Platform Rust unit tests
-        if: (runner.os == 'macOS' || runner.os == 'Windows') && matrix.node == '24.22.1'
+        if: (runner.os == 'macOS' || runner.os == 'Windows') && matrix.node == '24.24.0'
         run: cargo test --workspace --locked
       - name: Prepare real systemd user-manager proof
         if: runner.os == 'Linux'
@@ -100,7 +100,7 @@ jobs:
         run: pnpm test --fileParallelism=${{ runner.os != 'Windows' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
           no-cache: ${{ runner.os == 'Windows' && matrix.arch == 'arm64' }}
       - name: Native Bun contracts and main/Worker proof
         env:
@@ -134,7 +134,7 @@ jobs:
           codesign --verify --strict native/proc-safe-native.darwin-x64.node
           arch -x86_64 "$RUNNER_TEMP/node-${node_version}-darwin-x64/bin/node" scripts/inspect-proof.mjs --rosetta
           arch -x86_64 "$RUNNER_TEMP/node-${node_version}-darwin-x64/bin/node" scripts/check-darwin-seatbelt.mjs
-          curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-darwin-x64.zip" -o "$RUNNER_TEMP/bun-x64.zip"
+          curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-x64.zip" -o "$RUNNER_TEMP/bun-x64.zip"
           unzip -q "$RUNNER_TEMP/bun-x64.zip" -d "$RUNNER_TEMP/bun-x64"
           arch -x86_64 "$RUNNER_TEMP/bun-x64/bun-darwin-x64/bun" scripts/check-darwin-seatbelt.mjs
           arch -x86_64 "$RUNNER_TEMP/node-${node_version}-darwin-x64/bin/node" scripts/runtime-proof.mjs
@@ -169,7 +169,7 @@ jobs:
       - run: pnpm benchmark:imports
       - run: bun scripts/benchmark-imports.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.node == '24.22.1'
+        if: matrix.node == '24.24.0'
         with:
           name: binding-${{ matrix.label }}
           path: |
@@ -184,12 +184,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.23.4", "24.22.1"]
+        node: ["22.24.0", "24.24.0"]
         label: [linux-x64-musl, linux-arm64-musl]
         include:
-          - node: "22.23.4"
+          - node: "22.24.0"
             node-major: 22
-          - node: "24.22.1"
+          - node: "24.24.0"
             node-major: 24
           - label: linux-x64-musl
             os: ubuntu-latest
@@ -211,7 +211,7 @@ jobs:
             export SSL_CERT_FILE="$CURL_CA_BUNDLE"
             curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
             export PATH="$HOME/.cargo/bin:$PATH"
-            npm install --global pnpm@12.15.0
+            npm install --global pnpm@12.30.1
             node -e "if(process.arch !== process.env.EXPECTED_ARCH) throw new Error(\"wrong runner\")"
             pnpm install --frozen-lockfile
             pnpm build
@@ -222,7 +222,7 @@ jobs:
             pnpm package:smoke
             bun_arch="$EXPECTED_ARCH"
             if [ "$bun_arch" = arm64 ]; then bun_arch=aarch64; fi
-            curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-${bun_arch}-musl.zip" -o /tmp/bun.zip
+            curl --fail --location --retry 3 --retry-delay 2 --retry-max-time 300 --connect-timeout 15 --max-time 120 "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-${bun_arch}-musl.zip" -o /tmp/bun.zip
             unzip /tmp/bun.zip -d /tmp/bun
             cp /tmp/bun/*/bun /usr/local/bin/bun
             node scripts/installed-smoke.mjs "$(node -p '\''require("./package.json").version'\'')" --bun --tarballs release-artifacts/*.tgz
@@ -231,7 +231,7 @@ jobs:
             bun scripts/benchmark-imports.mjs
           '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.node == '24.22.1'
+        if: matrix.node == '24.24.0'
         with:
           name: binding-${{ matrix.label }}
           path: |
@@ -245,13 +245,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ["22.23.4", "24.22.1"]
+        node: ["22.24.0", "24.24.0"]
         cpu: [x64, arm64]
         include:
-          - node: "22.23.4"
+          # FreeBSD 14 arm64 pkg trails the Node builds on the Linux host.
+          - node: "22.24.0"
             node-major: 22
-          - node: "24.22.1"
+            arm64-floor: "22.23.5"
+          - node: "24.24.0"
             node-major: 24
+            arm64-floor: "24.22.3"
           - cpu: x64
             arch: x86_64
           - cpu: arm64
@@ -267,7 +270,7 @@ jobs:
           pnpm build
           pnpm test
       - name: Real FreeBSD 14.4 kernel (ARM64 CPU emulated by QEMU)
-        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915
         with:
           release: '14.4'
           arch: ${{ matrix.arch }}
@@ -275,7 +278,7 @@ jobs:
           prepare: pkg install -y node${{ matrix.node-major }} npm-node${{ matrix.node-major }} rust gmake
           run: |
             set -eu
-            node scripts/check-ci-runtime.mjs freebsd '${{ matrix.cpu }}' '${{ matrix.node }}'
+            node scripts/check-ci-runtime.mjs freebsd '${{ matrix.cpu }}' '${{ matrix.cpu == 'arm64' && matrix.arm64-floor || matrix.node }}'
             node scripts/build-native.mjs
             PROC_SAFE_NATIVE=require node --test scripts/native-runtime.test.mjs
             node scripts/check-release-packages.mjs --allow-host-only --npm-only
@@ -283,7 +286,7 @@ jobs:
             node scripts/check-restricted-visibility.mjs
             node scripts/benchmark-imports.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.node == '24.22.1'
+        if: matrix.node == '24.24.0'
         with:
           name: binding-freebsd-${{ matrix.cpu }}
           path: native/*.node
