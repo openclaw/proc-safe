@@ -3,6 +3,7 @@ node_modules/
 target/
 native/*.node
 packages/*/*.node
+packages/*/LICENSE
 native/proc-safe-filesystem-launch.*
 packages/*/proc-safe-filesystem-launch
 native/index.js

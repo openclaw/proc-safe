@@ -15,6 +15,7 @@ const npm = resolveNpmCli();
 const output = resolve("release-artifacts");
 mkdirSync(output, { recursive: true });
 const rootPackage = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const license = readFileSync(new URL("../LICENSE", import.meta.url));
 const host = hostNativeTarget();
 const translated = process.platform === "darwin" && process.arch === "x64" &&
   execFileSync("/usr/sbin/sysctl", ["-in", "sysctl.proc_translated"], { encoding: "utf8" }).trim() === "1";
@@ -23,10 +24,14 @@ const targets = process.argv.includes("--allow-host-only") ? [host] : nativeTarg
 const manifest = [];
 const artifacts = [];
 const managers = process.argv.includes("--npm-only") ? ["npm"] : ["npm", "pnpm"];
+for (const target of targets) {
+  assert.deepEqual(readFileSync(new URL("LICENSE", nativePackageDirectory(target))), license, `native package must include the project LICENSE: ${target.label}`);
+}
 function pack(directory) {
   const pkg = JSON.parse(readFileSync(new URL("package.json", directory), "utf8"));
   const result = JSON.parse(execFileSync(process.execPath, [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", output], { cwd: directory, encoding: "utf8" }));
-  const { filename, integrity, size } = normalizePackResult(result, pkg.name, pkg.version);
+  const { filename, integrity, size, files } = normalizePackResult(result, pkg.name, pkg.version);
+  assert.ok(files.some(file => file.path === "LICENSE"), `packed license is missing: ${pkg.name}`);
   const entry = { name: pkg.name, version: pkg.version, filename, integrity, size };
   assert.ok(entry.integrity && entry.size > 0);
   manifest.push(entry);

@@ -30,6 +30,7 @@ if (["failNextWindowsJobAssignment", "openWindowsPinWithoutDebug", "interceptNex
 }
 copyFileSync(source, new URL(`native/${target.artifact}`, root));
 copyFileSync(source, new URL("proc-safe-native.node", nativePackageDirectory(target)));
+copyFileSync(new URL("LICENSE", root), new URL("LICENSE", nativePackageDirectory(target)));
 const launcherArtifact = filesystemLauncherArtifact(target);
 if (launcherArtifact) {
   const launcher = new URL(`target/${target.rust}/release/proc-safe-filesystem-launch`, root);

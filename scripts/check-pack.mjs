@@ -28,6 +28,7 @@ for (const target of nativeTargets) {
   assert.deepEqual(native.files, ["proc-safe-native.node",
     ...(target.os === "win32" ? ["proc-safe-spawn.exe"] : []),
     ...(target.os === "linux" ? ["proc-safe-filesystem-launch"] : []),
+    "LICENSE",
   ]);
 }
 console.log(`Packed entry points and ${nativeTargets.length} target manifests verified`);
