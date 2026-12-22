@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Include the project license in every native npm package and reject missing or stale copies during release packaging.
+
 ## 0.10.0 - 2026-12-21
 
 **Highlights:** Security fixes prevent Linux process lookups from trusting redirected procfs data and require fully qualified executable paths for Windows breakaway launches.
