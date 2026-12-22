@@ -19,7 +19,7 @@ napi = { version = "3.17.0", default-features = false, features = ["dyn-symbols"
 napi-derive = "3.8.0"
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Console", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Diagnostics_Debug", "Win32_System_Memory", "Win32_UI_Shell", "Win32_System_ProcessStatus", "Win32_Globalization", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_IO"] }
