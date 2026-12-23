@@ -125,8 +125,11 @@ test.each([["LICENSE", "missing"], ["LICENSE", "stale"], ["THIRD_PARTY_NOTICES",
       encoding: "utf8",
       timeout: 30_000,
     });
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(file);
+    if (file === "THIRD_PARTY_NOTICES") expect(Buffer.byteLength(result.stderr)).toBeLessThan(8192);
     expect(readdirSync(join(directory, "release-artifacts"))).toEqual([]);
   } finally {
     rmSync(directory, { recursive: true, force: true });

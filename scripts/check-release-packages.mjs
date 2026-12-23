@@ -28,7 +28,8 @@ const manifest = [];
 const artifacts = [];
 const managers = process.argv.includes("--npm-only") ? ["npm"] : ["npm", "pnpm"];
 for (const target of targets) {
-  assert.deepEqual(readFileSync(new URL("THIRD_PARTY_NOTICES", nativePackageDirectory(target))), thirdPartyNotices, `native package must include THIRD_PARTY_NOTICES: ${target.label}`);
+  // Keep a rejected bundle diagnostic bounded; a full Buffer diff is expensive.
+  assert.ok(readFileSync(new URL("THIRD_PARTY_NOTICES", nativePackageDirectory(target))).equals(thirdPartyNotices), `native package must include THIRD_PARTY_NOTICES: ${target.label}`);
   assert.deepEqual(readFileSync(new URL("LICENSE", nativePackageDirectory(target))), license, `native package must include the project LICENSE: ${target.label}`);
 }
 async function pack(directory) {
@@ -49,7 +50,7 @@ async function pack(directory) {
       entry.on("data", chunk => noticeChunks.push(chunk));
     },
   });
-  assert.deepEqual(Buffer.concat(noticeChunks ?? []), thirdPartyNotices, `packed notices differ: ${pkg.name}`);
+  assert.ok(Buffer.concat(noticeChunks ?? []).equals(thirdPartyNotices), `packed notices differ: ${pkg.name}`);
   const entry = { name: pkg.name, version: pkg.version, filename, integrity, size };
   assert.ok(entry.integrity && entry.size > 0);
   manifest.push(entry);
