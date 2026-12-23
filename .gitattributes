@@ -1,0 +1,9 @@
+# Keep the reviewed source-input hashes stable on Windows checkouts.
+/Cargo.lock text eol=lf
+/Cargo.toml text eol=lf
+/native/Cargo.toml text eol=lf
+/scripts/native-targets.mjs text eol=lf
+/.gitattributes text eol=lf
+/THIRD_PARTY_NOTICES.sources.json text eol=lf
+# Preserve the original upstream notice bytes, including any line endings.
+/THIRD_PARTY_NOTICES -text

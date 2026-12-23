@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
 import { promisify } from "node:util";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -14,6 +16,7 @@ const run = promisify(execFile);
 const npm = resolveNpmCli();
 const output = resolve("release-artifacts");
 mkdirSync(output, { recursive: true });
+const thirdPartyNotices = checkThirdPartyNotices();
 const rootPackage = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const license = readFileSync(new URL("../LICENSE", import.meta.url));
 const host = hostNativeTarget();
@@ -25,13 +28,29 @@ const manifest = [];
 const artifacts = [];
 const managers = process.argv.includes("--npm-only") ? ["npm"] : ["npm", "pnpm"];
 for (const target of targets) {
+  // Keep a rejected bundle diagnostic bounded; a full Buffer diff is expensive.
+  assert.ok(readFileSync(new URL("THIRD_PARTY_NOTICES", nativePackageDirectory(target))).equals(thirdPartyNotices), `native package must include THIRD_PARTY_NOTICES: ${target.label}`);
   assert.deepEqual(readFileSync(new URL("LICENSE", nativePackageDirectory(target))), license, `native package must include the project LICENSE: ${target.label}`);
 }
-function pack(directory) {
+async function pack(directory) {
   const pkg = JSON.parse(readFileSync(new URL("package.json", directory), "utf8"));
   const result = JSON.parse(execFileSync(process.execPath, [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", output], { cwd: directory, encoding: "utf8" }));
   const { filename, integrity, size, files } = normalizePackResult(result, pkg.name, pkg.version);
   assert.ok(files.some(file => file.path === "LICENSE"), `packed license is missing: ${pkg.name}`);
+  assert.ok(files.some(file => file.path === "THIRD_PARTY_NOTICES"), `packed notices are missing: ${pkg.name}`);
+  const npmRequire = createRequire(npm);
+  const tar = createRequire(npmRequire.resolve("pacote"))("tar");
+  let noticeChunks;
+  await tar.t({
+    file: join(output, filename), strict: true,
+    filter: name => name === "package/THIRD_PARTY_NOTICES",
+    onentry(entry) {
+      assert.equal(noticeChunks, undefined, "duplicate packed notices");
+      noticeChunks = [];
+      entry.on("data", chunk => noticeChunks.push(chunk));
+    },
+  });
+  assert.ok(Buffer.concat(noticeChunks ?? []).equals(thirdPartyNotices), `packed notices differ: ${pkg.name}`);
   const entry = { name: pkg.name, version: pkg.version, filename, integrity, size };
   assert.ok(entry.integrity && entry.size > 0);
   manifest.push(entry);
@@ -55,9 +74,9 @@ for (const target of targets) {
     assert.ok(existsSync(launcher), `missing breakaway launcher ${target.label}`);
     verifyWindowsRuntime(readFileSync(launcher), target.cpu, { dll: false });
   }
-  pack(directory);
+  await pack(directory);
 }
-pack(new URL("../", import.meta.url));
+await pack(new URL("../", import.meta.url));
 writeFileSync(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 const registry = await startConsumerRegistry(artifacts);
 const temp = mkdtempSync(join(tmpdir(), "proc-safe-consumer-"));

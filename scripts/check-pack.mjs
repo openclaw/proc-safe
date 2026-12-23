@@ -5,6 +5,9 @@ import { resolveNpmCli } from "./npm-cli.mjs";
 import { normalizePackResult } from "./npm-pack-result.mjs";
 import { nativeTargets } from "./native-targets.mjs";
 
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
+
+checkThirdPartyNotices();
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const raw = JSON.parse(execFileSync(process.execPath, [resolveNpmCli(), "pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" }));
 const packed = normalizePackResult(raw, pkg.name, pkg.version);
@@ -13,6 +16,8 @@ for (const subpath of ["filesystem-launch", "identity", "darwin", "inspect", "re
   assert.ok(files.includes(`dist/${subpath}.js`));
   assert.ok(files.includes(`dist/${subpath}.d.ts`));
 }
+assert.ok(files.includes("THIRD_PARTY_NOTICES"));
+assert.ok(files.includes("THIRD_PARTY_NOTICES.sources.json"));
 assert.ok(!files.some(f => /(?:\.node$|^native\/|^test\/|^node_modules\/)/.test(f)));
 assert.deepEqual(Object.keys(pkg.optionalDependencies).sort(), nativeTargets.map(t => t.package).sort());
 assert.equal(nativeTargets.length, 10);
@@ -29,6 +34,7 @@ for (const target of nativeTargets) {
     ...(target.os === "win32" ? ["proc-safe-spawn.exe"] : []),
     ...(target.os === "linux" ? ["proc-safe-filesystem-launch"] : []),
     "LICENSE",
+    "THIRD_PARTY_NOTICES",
   ]);
 }
 console.log(`Packed entry points and ${nativeTargets.length} target manifests verified`);
