@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { nativeTargets, hostNativeTarget, nativePackageDirectory, filesystemLauncherArtifact } from "./native-targets.mjs";
 import { verifyWindowsRuntime, windowsRuntimeFlags } from "./windows-runtime.mjs";
-import { checkThirdPartyNotices } from "./check-third-party-notices.mjs";
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
 
 checkThirdPartyNotices();
 const requested = process.argv[2];

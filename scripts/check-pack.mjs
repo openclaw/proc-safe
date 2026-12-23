@@ -5,7 +5,7 @@ import { resolveNpmCli } from "./npm-cli.mjs";
 import { normalizePackResult } from "./npm-pack-result.mjs";
 import { nativeTargets } from "./native-targets.mjs";
 
-import { checkThirdPartyNotices } from "./check-third-party-notices.mjs";
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
 
 checkThirdPartyNotices();
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));

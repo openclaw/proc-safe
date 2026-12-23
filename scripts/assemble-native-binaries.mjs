@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, statSync } from "node:fs";
 import { nativeTargets, nativePackageDirectory, filesystemLauncherArtifact } from "./native-targets.mjs";
-import { checkThirdPartyNotices } from "./check-third-party-notices.mjs";
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
 
 checkThirdPartyNotices();
 for (const target of nativeTargets) {

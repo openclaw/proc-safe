@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { checkThirdPartyNotices } from "./check-third-party-notices.mjs";
+import { checkThirdPartyNotices } from "./third-party-notices.mjs";
 import { promisify } from "node:util";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";

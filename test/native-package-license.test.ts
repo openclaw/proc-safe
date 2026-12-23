@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
@@ -136,6 +136,39 @@ test.each([["LICENSE", "missing"], ["LICENSE", "stale"], ["THIRD_PARTY_NOTICES",
   }
 });
 
+
+test.each(["stdin", "eval"])("notice validator import stays passive from %s", (mode) => {
+  const script = new URL("../scripts/third-party-notices.mjs", import.meta.url);
+  const code = mode === "stdin"
+    ? `import { checkThirdPartyNotices } from ${JSON.stringify(script.href)}; console.log(typeof checkThirdPartyNotices);`
+    : "const { checkThirdPartyNotices } = await import(process.argv[1]); console.log(typeof checkThirdPartyNotices);";
+  const args = mode === "stdin" ? ["--input-type=module", "-"] : ["--input-type=module", "--eval", code, script.href];
+  const result = spawnSync(process.execPath, args, {
+    input: mode === "stdin" ? code : undefined,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  expect(result.status).toBe(0);
+  expect(result.stdout.trim()).toBe("function");
+  expect(result.stderr).toBe("");
+});
+
+test.skipIf(process.platform === "win32")("notice CLI validates inputs through a symlinked directory", () => {
+  const directory = fixture();
+  try {
+    const alias = join(directory, "linked-root");
+    symlinkSync(directory, alias, "dir");
+    const script = join(alias, "scripts/check-third-party-notices.mjs");
+    const valid = spawnSync(process.execPath, [script], { cwd: alias, encoding: "utf8", timeout: 30_000 });
+    expect(valid.status).toBe(0);
+    expect(valid.stdout).toContain("Locked Rust source notices verified");
+    const lock = join(directory, "Cargo.lock");
+    writeFileSync(lock, Buffer.concat([readFileSync(lock), Buffer.from("\n")]));
+    const invalid = spawnSync(process.execPath, [script], { cwd: alias, encoding: "utf8", timeout: 30_000 });
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr).toContain("third-party notice input changed: Cargo.lock");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
 
 test.each([".gitattributes", "Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"])("notice inventory rejects changed %s", (file) => {
   const directory = fixture();
