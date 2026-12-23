@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Include original third-party Rust dependency notices in the source and native packages, and reject stale notice inventories before packaging.
+- Correct the TypeScript type of `ProcSafeError.details` for callers using exact optional properties. The field can be present with an undefined value.
 
 ## 0.10.1 - 2026-12-22
 

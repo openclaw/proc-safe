@@ -121,8 +121,10 @@ for Linux group-kill denial and raw Windows launches/console observation.
 The root and `./errors` export `ProcSafeError` and `ProcSafeErrorCode`. Errors accept
 `(code, message, { cause?, details? })`. Stable codes are `unsupported-platform`,
 `helper-unavailable`, `access-denied`, `layout-mismatch`, `timeout`, `incomplete`,
-`invalid-argument`, and `operation-failed`. `details` is optional diagnostic context;
-capability-specific documented fields, including the [systemd ownership-refusal
+`invalid-argument`, and `operation-failed`. The optional `details` field can be present
+with the value `undefined`. Read diagnostic context with `error.details?.reason` or
+check `error.details !== undefined` before indexing. Capability-specific documented
+fields, including the [systemd ownership-refusal
 reason and UIDs](systemd.md#factories-and-identity), are stable public contracts.
 
 `@openclaw/proc-safe/inspect` exports the [command inspection API](inspect.md):
