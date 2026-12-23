@@ -5,7 +5,8 @@
     "Cargo.lock": "5d51493fac550ea6cb80e8b933d8e6f60ae6ced830db552c55ef857e42b3faab",
     "Cargo.toml": "d139909d6e6fc85ef3505451a728041678be0abbcc20aecd1dc507e259531fb5",
     "native/Cargo.toml": "02d03ece71aa161e646e6fd01b832471f8524a7ffff51cb056cbb0897930e1ec",
-    "scripts/native-targets.mjs": "ca1e2872343ef58d0d6d593c65ead58db55507fbfbd149cac5621cd4878fb358"
+    "scripts/native-targets.mjs": "ca1e2872343ef58d0d6d593c65ead58db55507fbfbd149cac5621cd4878fb358",
+    ".gitattributes": "628fbe4257e1176668d83247f961d629a8034247475b951341df5712328abd1b"
   },
   "components": [
     {

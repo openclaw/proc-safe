@@ -9,7 +9,7 @@ export function checkThirdPartyNotices(root = new URL("../", import.meta.url)) {
   const manifest = JSON.parse(readFileSync(new URL("THIRD_PARTY_NOTICES.sources.json", root), "utf8"));
   assert.equal(manifest.schema, 1, "unsupported third-party notice manifest");
   assert.equal(manifest.scope, "locked-rust-source-dependencies");
-  assert.deepEqual(Object.keys(manifest.inputs).sort(), ["Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"].sort());
+  assert.deepEqual(Object.keys(manifest.inputs).sort(), [".gitattributes", "Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"].sort());
   for (const [path, digest] of Object.entries(manifest.inputs)) {
     assert.equal(sha256(readFileSync(new URL(path, root))), digest, `third-party notice input changed: ${path}; refresh the reviewed inventory`);
   }

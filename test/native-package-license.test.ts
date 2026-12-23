@@ -12,7 +12,7 @@ import { resolveNpmCli, runNpm } from "../scripts/npm-cli.mjs";
 function fixture() {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-native-license-"));
-  for (const file of ["scripts", "src/native-target.js", "package.json", "LICENSE", "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.sources.json", "Cargo.lock", "Cargo.toml", "native/Cargo.toml"]) {
+  for (const file of ["scripts", "src/native-target.js", "package.json", "LICENSE", "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.sources.json", "Cargo.lock", "Cargo.toml", "native/Cargo.toml", ".gitattributes"]) {
     cpSync(join(root, file), join(directory, file), { recursive: true });
   }
   mkdirSync(join(directory, "artifacts"));
@@ -134,7 +134,7 @@ test.each([["LICENSE", "missing"], ["LICENSE", "stale"], ["THIRD_PARTY_NOTICES",
 });
 
 
-test.each(["Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"])("notice inventory rejects changed %s", (file) => {
+test.each([".gitattributes", "Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"])("notice inventory rejects changed %s", (file) => {
   const directory = fixture();
   try {
     const path = join(directory, file);
