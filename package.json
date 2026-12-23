@@ -92,7 +92,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.type-tests.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.type-tests.json && tsc -p test/exact-optional",
     "lint": "node scripts/lint.mjs",
     "test": "vitest run",
     "test:bun": "bun node_modules/vitest/vitest.mjs run",

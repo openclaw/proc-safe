@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Correct the TypeScript type of `ProcSafeError.details` for callers using exact optional properties. The field can be present with an undefined value.
+
 ## 0.10.1 - 2026-12-22
 
 **Highlights:** All ten native npm packages now ship with the MIT license. Thanks @vincentkoc.
