@@ -3,6 +3,9 @@ import { chmodSync, copyFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { nativeTargets, hostNativeTarget, nativePackageDirectory, filesystemLauncherArtifact } from "./native-targets.mjs";
 import { verifyWindowsRuntime, windowsRuntimeFlags } from "./windows-runtime.mjs";
+import { checkThirdPartyNotices } from "./check-third-party-notices.mjs";
+
+checkThirdPartyNotices();
 const requested = process.argv[2];
 const target = requested ? nativeTargets.find(t => t.rust === requested) : hostNativeTarget();
 if (!target) throw new Error(`unsupported native build target: ${requested ?? process.platform + '-' + process.arch}`);
@@ -31,6 +34,7 @@ if (["failNextWindowsJobAssignment", "openWindowsPinWithoutDebug", "interceptNex
 copyFileSync(source, new URL(`native/${target.artifact}`, root));
 copyFileSync(source, new URL("proc-safe-native.node", nativePackageDirectory(target)));
 copyFileSync(new URL("LICENSE", root), new URL("LICENSE", nativePackageDirectory(target)));
+copyFileSync(new URL("THIRD_PARTY_NOTICES", root), new URL("THIRD_PARTY_NOTICES", nativePackageDirectory(target)));
 const launcherArtifact = filesystemLauncherArtifact(target);
 if (launcherArtifact) {
   const launcher = new URL(`target/${target.rust}/release/proc-safe-filesystem-launch`, root);

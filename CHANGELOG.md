@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Include original third-party Rust dependency notices in the source and native packages, and reject stale notice inventories before packaging.
+
 ## 0.10.1 - 2026-12-22
 
 **Highlights:** All ten native npm packages now ship with the MIT license. Thanks @vincentkoc.

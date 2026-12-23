@@ -23,7 +23,8 @@
   "files": [
     "proc-safe-native.node",
     "proc-safe-filesystem-launch",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES"
   ],
   "engines": {
     "node": ">=22"

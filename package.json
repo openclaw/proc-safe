@@ -37,7 +37,9 @@
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES",
+    "THIRD_PARTY_NOTICES.sources.json"
   ],
   "exports": {
     ".": {
@@ -96,7 +98,7 @@
     "lint": "node scripts/lint.mjs",
     "test": "vitest run",
     "test:bun": "bun node_modules/vitest/vitest.mjs run",
-    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm pack:check",
+    "check": "pnpm notices:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm pack:check",
     "native:build": "pnpm --filter @openclaw/proc-safe-native-build build",
     "native:test": "cargo test --workspace --locked",
     "prepack": "pnpm build",
@@ -104,7 +106,8 @@
     "package:smoke": "node scripts/check-release-packages.mjs --allow-host-only",
     "package:collect": "node scripts/check-release-packages.mjs",
     "release:notes": "node scripts/release-notes.mjs",
-    "benchmark:imports": "node scripts/benchmark-imports.mjs"
+    "benchmark:imports": "node scripts/benchmark-imports.mjs",
+    "notices:check": "node scripts/check-third-party-notices.mjs"
   },
   "optionalDependencies": {
     "@openclaw/proc-safe-darwin-arm64": "0.10.1",

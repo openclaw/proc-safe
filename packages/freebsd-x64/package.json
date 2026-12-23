@@ -22,7 +22,8 @@
   "main": "proc-safe-native.node",
   "files": [
     "proc-safe-native.node",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES"
   ],
   "engines": {
     "node": ">=22"

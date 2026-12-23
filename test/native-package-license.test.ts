@@ -12,7 +12,7 @@ import { resolveNpmCli, runNpm } from "../scripts/npm-cli.mjs";
 function fixture() {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const directory = mkdtempSync(join(tmpdir(), "proc-safe-native-license-"));
-  for (const file of ["scripts", "src/native-target.js", "package.json", "LICENSE"]) {
+  for (const file of ["scripts", "src/native-target.js", "package.json", "LICENSE", "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.sources.json", "Cargo.lock", "Cargo.toml", "native/Cargo.toml"]) {
     cpSync(join(root, file), join(directory, file), { recursive: true });
   }
   mkdirSync(join(directory, "artifacts"));
@@ -23,6 +23,7 @@ function fixture() {
     cpSync(join(root, "packages", target.label, "package.json"), join(directory, "packages", target.label, "package.json"));
     writeFileSync(join(directory, "artifacts", target.artifact), `fixture ${target.label}`);
     writeFileSync(join(directory, "packages", target.label, "LICENSE"), "stale license");
+    writeFileSync(join(directory, "packages", target.label, "THIRD_PARTY_NOTICES"), "stale notices");
     const launcher = filesystemLauncherArtifact(target);
     if (launcher) writeFileSync(join(directory, "artifacts", launcher), `launcher ${target.label}`);
     if (target.os === "win32") {
@@ -53,6 +54,7 @@ test("native assembly replaces stale licenses and includes them in all ten packe
   try {
     assemble(directory);
     const license = readFileSync(join(directory, "LICENSE"));
+    const notices = readFileSync(join(directory, "THIRD_PARTY_NOTICES"));
     const output = join(directory, "packed");
     mkdirSync(output);
     const npm = createRequire(resolveNpmCli());
@@ -60,15 +62,17 @@ test("native assembly replaces stale licenses and includes them in all ten packe
     for (const target of nativeTargets) {
       const cwd = join(directory, "packages", target.label);
       expect(readFileSync(join(cwd, "LICENSE"))).toEqual(license);
+      expect(readFileSync(join(cwd, "THIRD_PARTY_NOTICES"))).toEqual(notices);
       expect(readFileSync(join(cwd, "proc-safe-native.node"), "utf8")).toBe(`fixture ${target.label}`);
       const pkg = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
       const raw = JSON.parse(runNpm(["pack", "--ignore-scripts", "--json", "--pack-destination", output], { cwd, env: packEnvironment(directory), encoding: "utf8", timeout: 30_000 }));
       const packed = normalizePackResult(raw, pkg.name, pkg.version);
       expect(packed.files.map(file => file.path)).toContain("LICENSE");
+      expect(packed.files.map(file => file.path)).toContain("THIRD_PARTY_NOTICES");
       const contents = new Map<string, Buffer[]>();
       await tar.t({
         file: join(output, packed.filename), strict: true,
-        filter: (name: string) => ["package/LICENSE", "package/proc-safe-native.node"].includes(name),
+        filter: (name: string) => ["package/LICENSE", "package/THIRD_PARTY_NOTICES", "package/proc-safe-native.node"].includes(name),
         onentry(entry: NodeJS.ReadableStream & { path: string }) {
           expect(contents.has(entry.path)).toBe(false);
           const chunks: Buffer[] = [];
@@ -77,6 +81,7 @@ test("native assembly replaces stale licenses and includes them in all ten packe
         },
       });
       expect(Buffer.concat(contents.get("package/LICENSE") ?? [])).toEqual(license);
+      expect(Buffer.concat(contents.get("package/THIRD_PARTY_NOTICES") ?? [])).toEqual(notices);
       expect(Buffer.concat(contents.get("package/proc-safe-native.node") ?? []).toString()).toBe(`fixture ${target.label}`);
     }
   } finally {
@@ -91,7 +96,7 @@ test.skipIf(process.platform === "win32")("local native builds stage the same pr
     const bin = join(directory, "bin");
     mkdirSync(output, { recursive: true });
     mkdirSync(bin);
-    mkdirSync(join(directory, "native"));
+    mkdirSync(join(directory, "native"), { recursive: true });
     writeFileSync(join(output, "libproc_safe_native.so"), "fixture native binding");
     writeFileSync(join(output, "proc-safe-filesystem-launch"), "fixture launcher");
     writeFileSync(join(bin, "cargo"), "#!/bin/sh\nexit 0\n");
@@ -107,11 +112,11 @@ test.skipIf(process.platform === "win32")("local native builds stage the same pr
   }
 });
 
-test.each(["missing", "stale"])("release collection rejects a %s license on the last target before packing", (kind) => {
+test.each([["LICENSE", "missing"], ["LICENSE", "stale"], ["THIRD_PARTY_NOTICES", "missing"], ["THIRD_PARTY_NOTICES", "stale"]])("release collection rejects %s (%s) on the last target before packing", (file, kind) => {
   const directory = fixture();
   try {
     assemble(directory);
-    const license = join(directory, "packages", nativeTargets.at(-1)!.label, "LICENSE");
+    const license = join(directory, "packages", nativeTargets.at(-1)!.label, file);
     if (kind === "missing") rmSync(license);
     else writeFileSync(license, "stale license");
     const result = spawnSync(process.execPath, [join(directory, "scripts/check-release-packages.mjs"), "--npm-only"], {
@@ -121,9 +126,65 @@ test.each(["missing", "stale"])("release collection rejects a %s license on the 
       timeout: 30_000,
     });
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("LICENSE");
+    expect(result.stderr).toContain(file);
     expect(readdirSync(join(directory, "release-artifacts"))).toEqual([]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+
+test.each(["Cargo.lock", "Cargo.toml", "native/Cargo.toml", "scripts/native-targets.mjs"])("notice inventory rejects changed %s", (file) => {
+  const directory = fixture();
+  try {
+    const path = join(directory, file);
+    writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.from("\n")]));
+    const result = spawnSync(process.execPath, [join(directory, "scripts/check-third-party-notices.mjs")], { cwd: directory, encoding: "utf8", timeout: 30_000 });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`third-party notice input changed: ${file}`);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test.each(["notice bytes", "duplicate component"])("notice inventory rejects changed %s", (kind) => {
+  const directory = fixture();
+  try {
+    if (kind === "notice bytes") {
+      const path = join(directory, "THIRD_PARTY_NOTICES");
+      writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.from("\n")]));
+    } else {
+      const path = join(directory, "THIRD_PARTY_NOTICES.sources.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      manifest.components.push(manifest.components[0]);
+      writeFileSync(path, JSON.stringify(manifest));
+    }
+    const result = spawnSync(process.execPath, [join(directory, "scripts/check-third-party-notices.mjs")], { cwd: directory, encoding: "utf8", timeout: 30_000 });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/THIRD_PARTY_NOTICES differs|duplicate component notice/);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("source package contains the same notices and provenance manifest", async () => {
+  const directory = fixture();
+  try {
+    const output = join(directory, "packed");
+    mkdirSync(output);
+    const pkg = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
+    const result = JSON.parse(runNpm(["pack", "--ignore-scripts", "--json", "--pack-destination", output], { cwd: directory, env: packEnvironment(directory), encoding: "utf8", timeout: 30_000 }));
+    const packed = normalizePackResult(result, pkg.name, pkg.version);
+    const npm = createRequire(resolveNpmCli());
+    const tar = createRequire(npm.resolve("pacote"))("tar");
+    const contents = new Map<string, Buffer[]>();
+    await tar.t({
+      file: join(output, packed.filename), strict: true,
+      filter: (name: string) => ["package/THIRD_PARTY_NOTICES", "package/THIRD_PARTY_NOTICES.sources.json"].includes(name),
+      onentry(entry: NodeJS.ReadableStream & { path: string }) {
+        expect(contents.has(entry.path)).toBe(false);
+        const chunks: Buffer[] = []; contents.set(entry.path, chunks);
+        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
+      },
+    });
+    for (const name of ["THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.sources.json"]) {
+      expect(Buffer.concat(contents.get(`package/${name}`) ?? [])).toEqual(readFileSync(join(directory, name)));
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
