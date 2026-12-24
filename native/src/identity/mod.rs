@@ -13,6 +13,8 @@ pub(crate) mod linux;
 pub(crate) mod macos;
 #[cfg(windows)]
 pub(crate) mod windows;
+#[cfg(windows)]
+mod windows_list;
 
 #[napi(object)]
 pub struct ProcessIdentity {

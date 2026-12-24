@@ -35,7 +35,16 @@ try {
     if ($child.HasExited) { throw 'denied-process fixture exited before inspection' }
     [Console]::Out.WriteLine('denied')
     [Console]::Out.Flush()
-    if ([Console]::In.ReadLine() -ne 'release') { throw 'expected release command' }
+    $command = [Console]::In.ReadLine()
+    if ($command -eq 'exit') {
+        $child.StandardInput.WriteLine('exit')
+        $child.StandardInput.Flush()
+        if (-not $child.WaitForExit(10000)) { throw 'denied-process fixture did not exit' }
+        [Console]::Out.WriteLine('exited')
+        [Console]::Out.Flush()
+        $command = [Console]::In.ReadLine()
+    }
+    if ($command -ne 'release') { throw 'expected release command' }
 } finally {
     if (-not $child.HasExited) {
         $child.StandardInput.WriteLine('exit')

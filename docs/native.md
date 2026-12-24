@@ -46,7 +46,10 @@ is divided as a 64-bit integer before conversion to a JavaScript number. Handles
 when an observation fails. Lifetime-owner pins check the signal state of the retained process
 handle. For handles without SYNCHRONIZE, the query reads the exit time when GetExitCodeProcess
 returns 259. This assumes a zero exit time for a running process. Win32 documents that field as
-undefined until termination. Access denial throws a typed error.
+undefined until termination. When Windows refuses the handle, identity reads use the birth time and
+parent in the system process list. Every record is bounds-checked, and the caller's own record must
+match its GetProcessTimes birth before another record is used. Anything the list cannot prove keeps
+the typed access denial.
 
 Windows x64 and ARM64 release bindings use dynamic OS-provided UCRT and static
 compiler-specific VCRUNTIME. This avoids an external VC redistributable prerequisite

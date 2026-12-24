@@ -20,12 +20,18 @@ try {
   assert.match(pidLine ?? "", /^\d+$/, "fixture must report only its PID");
   const pid = Number(pidLine);
   assert.ok(Number.isInteger(pid) && pid > 0, "fixture must report a valid PID");
-  assert.equal(readProcessIdentity(pid).exited, false);
+  const identity = readProcessIdentity(pid);
+  assert.equal(identity.exited, false);
   helper.stdin.write("deny\n");
   assert.equal((await lines.next()).value, "denied");
   const target = hostNativeTarget();
   const fixture = fileURLToPath(new URL(`../target/${target.rust}/release/proc-safe-restricted-fixture.exe`, import.meta.url));
-  execFileSync(fixture, [process.execPath, fileURLToPath(new URL("./permission-denial-proof.mjs", import.meta.url)), String(pid)], { stdio: "inherit" });
+  const proof = [process.execPath, fileURLToPath(new URL("./permission-denial-proof.mjs", import.meta.url)), String(pid)];
+  execFileSync(fixture, proof, { stdio: "inherit", env: { ...process.env, PROC_SAFE_LISTED_IDENTITY: JSON.stringify(identity) } });
+  helper.stdin.write("exit\n");
+  assert.equal((await lines.next()).value, "exited");
+  // The fixture still holds the exited process, so its PID cannot be reused and its state stays unproven.
+  execFileSync(fixture, proof, { stdio: "inherit" });
 } catch (error) {
   failures.push(error);
 } finally {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Read the birth time and parent of a live Windows process that refuses a handle, such as one owned by another account or running elevated. `readProcessIdentity` threw `access-denied` for these processes, and ancestry stopped at them. An exited process that refuses a handle still throws `access-denied`.
+
 - Include original third-party Rust dependency notices in the source and native packages, and reject stale notice inventories before packaging.
 
 ## 0.10.1 - 2026-12-22
