@@ -1,10 +1,17 @@
 //! Reads one process's birth and parent from the system process list, without opening the process.
 use super::{ProcessIdentity, identity, windows::filetime_micros};
-use std::{ffi::c_void, mem::size_of};
+use std::{
+    ffi::c_void,
+    mem::{size_of, size_of_val},
+};
 use windows_sys::Win32::Foundation::{STATUS_INFO_LENGTH_MISMATCH, STATUS_SUCCESS};
 
 const SYSTEM_PROCESS_INFORMATION: u32 = 5;
-const INITIAL_BYTES: usize = 1 << 20;
+/// 64-bit sizes of a process record header and of each thread record that follows it.
+const HEADER_BYTES: usize = 256;
+const THREAD_BYTES: usize = 80;
+/// Room for processes and threads that start between the size query and the read.
+const GROWTH_BYTES: usize = 256 << 10;
 const MAX_BYTES: usize = 64 << 20;
 
 #[link(name = "ntdll")]
@@ -52,9 +59,22 @@ fn select(bytes: &[u8], own_pid: u32, pid: u32) -> Option<(Listed, Listed)> {
     let mut selected = None;
     let mut offset = 0usize;
     loop {
-        let record = bytes.get(offset..offset.checked_add(size_of::<Entry>())?)?;
-        // The slice covers the whole integer-only record; the read needs no alignment.
+        let record = bytes.get(offset..)?;
+        if record.len() < HEADER_BYTES {
+            return None;
+        }
+        // The header covers the whole integer-only prefix; the read needs no alignment.
         let entry = unsafe { record.as_ptr().cast::<Entry>().read_unaligned() };
+        let span = match entry.next as usize {
+            0 => record.len(),
+            next => next,
+        };
+        let required = (entry.threads as usize)
+            .checked_mul(THREAD_BYTES)?
+            .checked_add(HEADER_BYTES)?;
+        if span < required || span > record.len() {
+            return None;
+        }
         for (wanted, slot) in [(own_pid, &mut own), (pid, &mut selected)] {
             if entry.pid != wanted as usize {
                 continue;
@@ -74,38 +94,39 @@ fn select(bytes: &[u8], own_pid: u32, pid: u32) -> Option<(Listed, Listed)> {
         if entry.next == 0 {
             break;
         }
-        if (entry.next as usize) < size_of::<Entry>() {
-            return None;
-        }
         offset += entry.next as usize;
     }
     Some((own?, selected?))
 }
 
-/// Returns the buffer and its used length, or None when the system refuses the list.
+fn query_into(buffer: &mut [u64]) -> (i32, usize) {
+    let mut actual = 0;
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SYSTEM_PROCESS_INFORMATION,
+            buffer.as_mut_ptr().cast(),
+            size_of_val(buffer) as u32,
+            &mut actual,
+        )
+    };
+    (status, actual as usize)
+}
+
+/// Asks for the size once and reads once. Returns the buffer and its used length, or None when
+/// the system refuses the list, memory is short, or the list outgrew the buffer meanwhile.
 fn query() -> Option<(Vec<u64>, usize)> {
-    let mut capacity = INITIAL_BYTES;
-    while capacity <= MAX_BYTES {
-        // u64 elements provide the pointer alignment the kernel requires.
-        let mut storage = vec![0u64; capacity / size_of::<u64>()];
-        let mut actual = 0;
-        let status = unsafe {
-            NtQuerySystemInformation(
-                SYSTEM_PROCESS_INFORMATION,
-                storage.as_mut_ptr().cast(),
-                capacity as u32,
-                &mut actual,
-            )
-        };
-        if status == STATUS_SUCCESS {
-            return Some((storage, (actual as usize).min(capacity)));
-        }
-        if status != STATUS_INFO_LENGTH_MISMATCH {
-            return None;
-        }
-        capacity *= 2;
+    let (status, required) = query_into(&mut []);
+    if status != STATUS_INFO_LENGTH_MISMATCH || required == 0 || required > MAX_BYTES {
+        return None;
     }
-    None
+    // u64 elements provide the pointer alignment the kernel requires.
+    let elements = (required + GROWTH_BYTES).div_ceil(size_of::<u64>());
+    let mut storage = Vec::new();
+    storage.try_reserve_exact(elements).ok()?;
+    storage.resize(elements, 0u64);
+    let (status, actual) = query_into(&mut storage);
+    (status == STATUS_SUCCESS && actual <= size_of_val(storage.as_slice()))
+        .then_some((storage, actual))
 }
 
 /// None means the list proves nothing: it is unavailable or malformed, omits the PID, disagrees
@@ -127,9 +148,13 @@ pub(super) fn read(pid: u32, own_created_ticks: u64) -> Option<ProcessIdentity> 
 mod tests {
     use super::*;
 
+    const RECORD_BYTES: usize = HEADER_BYTES + THREAD_BYTES;
+
+    /// A record with one thread.
     fn record(pid: usize, created: i64, next: usize) -> Vec<u8> {
-        let mut bytes = vec![0; size_of::<Entry>()];
+        let mut bytes = vec![0; RECORD_BYTES];
         bytes[..4].copy_from_slice(&(next as u32).to_le_bytes());
+        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
         bytes[32..40].copy_from_slice(&created.to_le_bytes());
         bytes[80..88].copy_from_slice(&pid.to_le_bytes());
         bytes
@@ -141,11 +166,7 @@ mod tests {
             .iter()
             .enumerate()
             .flat_map(|(index, (pid, created))| {
-                record(
-                    *pid,
-                    *created,
-                    if index == last { 0 } else { size_of::<Entry>() },
-                )
+                record(*pid, *created, if index == last { 0 } else { RECORD_BYTES })
             })
             .collect()
     }
@@ -159,13 +180,17 @@ mod tests {
 
     #[test]
     fn rejects_lists_it_cannot_verify() {
+        let complete = list(&[(8, 10), (12, 20)]);
+        assert!(select(&complete, 8, 12).is_some());
         for bytes in [
             Vec::new(),
+            complete[..complete.len() - 1].to_vec(),
+            complete[..RECORD_BYTES + size_of::<Entry>()].to_vec(),
             list(&[(8, 10)]),
             list(&[(12, 20)]),
             list(&[(8, 10), (12, 20), (12, 21)]),
             list(&[(8, 10), (12, -1)]),
-            [record(12, 20, 8), record(8, 10, 0)].concat(),
+            [record(12, 20, HEADER_BYTES), record(8, 10, 0)].concat(),
             [record(12, 20, 4096), record(8, 10, 0)].concat(),
         ] {
             assert_eq!(select(&bytes, 8, 12), None);
