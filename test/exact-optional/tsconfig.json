@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.type-tests.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true
+  },
+  "include": ["error-details.ts"]
+}
