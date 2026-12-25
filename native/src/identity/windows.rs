@@ -1,4 +1,4 @@
-use super::{ProcessIdentity, identity};
+use super::{ProcessIdentity, identity, windows_list};
 use crate::{
     error::failure,
     windows::{NtQueryInformationProcess, last_process_error as error, open_process},
@@ -11,7 +11,9 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{FILETIME, HANDLE, STILL_ACTIVE},
-    System::Threading::{GetExitCodeProcess, GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION},
+    System::Threading::{
+        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION,
+    },
 };
 
 #[repr(C)]
@@ -25,10 +27,30 @@ struct BasicInformation {
 }
 
 pub fn read(pid: u32) -> Result<Option<ProcessIdentity>> {
-    let Some(handle) = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)? else {
-        return Ok(None);
-    };
-    read_handle(pid, handle.as_raw_handle()).map(Some)
+    match open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
+        Ok(handle) => handle
+            .map(|handle| read_handle(pid, handle.as_raw_handle()))
+            .transpose(),
+        Err(denied) if denied.reason.starts_with("access-denied:") => {
+            process_times(unsafe { GetCurrentProcess() })
+                .ok()
+                .and_then(|(created, _)| windows_list::read(pid, filetime_ticks(created)))
+                .map(Some)
+                .ok_or(denied)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn filetime_ticks(time: FILETIME) -> u64 {
+    u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
+}
+
+pub(super) fn filetime_micros(ticks: u64) -> Result<u64> {
+    // Divide in integer space before any conversion to f64; FILETIME is not exactly representable.
+    (ticks / 10)
+        .checked_sub(11_644_473_600_000_000)
+        .ok_or_else(|| failure("layout-mismatch", "invalid process FILETIME"))
 }
 
 pub(crate) fn read_handle(pid: u32, handle: HANDLE) -> Result<ProcessIdentity> {
@@ -71,11 +93,7 @@ pub(crate) fn read_handle_with(
             "invalid process basic information",
         ));
     }
-    let ticks = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
-    // Divide in integer space before any conversion to f64; FILETIME is not exactly representable.
-    let micros = (ticks / 10)
-        .checked_sub(11_644_473_600_000_000)
-        .ok_or_else(|| failure("layout-mismatch", "invalid process FILETIME"))?;
+    let micros = filetime_micros(filetime_ticks(created))?;
     identity(
         pid,
         basic.parent_pid as u32,

@@ -5,13 +5,29 @@ import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { ProcSafeError } from "../dist/errors.js";
 import { readProcessAncestry, readProcessIdentity } from "../dist/identity.js";
 import { readProcessCommand, listProcesses } from "../dist/inspect.js";
+import { PinnedProcess } from "../dist/windows-job.js";
+
+function denied(error) {
+  return error instanceof ProcSafeError && error.code === "access-denied";
+}
+
+// Windows can still list a live process whose handle it refuses. The parent passes the identity it read before denial.
+const listed = process.env.PROC_SAFE_LISTED_IDENTITY ? JSON.parse(process.env.PROC_SAFE_LISTED_IDENTITY) : undefined;
 
 function assertDenied(pid) {
   assert.ok(Number.isInteger(pid) && pid > 0);
-  assert.throws(() => readProcessIdentity(pid), error => error instanceof ProcSafeError && error.code === "access-denied");
-  assert.throws(() => readProcessAncestry(pid), error => error instanceof ProcSafeError && error.code === "access-denied");
+  if (listed) {
+    assert.deepEqual(readProcessIdentity(pid), listed);
+    assert.deepEqual(readProcessAncestry(pid).chain[0], listed);
+  } else {
+    assert.throws(() => readProcessIdentity(pid), denied);
+    assert.throws(() => readProcessAncestry(pid), denied);
+  }
   if (process.platform === "win32") {
-    assert.throws(() => readProcessCommand(pid), error => error instanceof ProcSafeError && error.code === "access-denied");
+    assert.throws(() => PinnedProcess.open(pid), denied);
+    assert.throws(() => readProcessCommand(pid), denied);
+  }
+  if (listed) {
     const rows = listProcesses({ timeoutMs: 5000, includeCommand: true });
     assert.deepEqual(rows.find(row => row.pid === pid), { pid, owner: "unknown" });
     assert.deepEqual(listProcesses({ timeoutMs: 5000, includeCommand: true, pids: [pid] }), [{ pid, owner: "unknown" }]);

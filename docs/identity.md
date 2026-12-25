@@ -79,3 +79,12 @@ still exposing their exact birth time and parent through `KERN_PROC_PID`.
 Identity reads validate that kernel record before returning it. If both native
 interfaces deny access, the read still throws `access-denied`; ancestry never
 labels an unreadable parent as a complete walk.
+
+On Windows, a process of another account, or an elevated process seen from a
+non-elevated one, can refuse the handle an identity read needs. The read then
+takes the birth time and parent from the system process list, which reports the
+same birth time without opening the process. It verifies the list against the
+caller's own birth time first. A refused process that is missing from the list,
+or that has no threads because it exited or has not started, still throws
+`access-denied`. Commands, census rows and process pins need the handle and stay
+denied.
