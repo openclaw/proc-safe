@@ -182,6 +182,12 @@ fn is_group_leader(status: &[u8], pid: u32) -> Result<bool> {
     Ok(tgid as u32 == pid)
 }
 
+fn birth_micros(ticks: u64, hz: i128, epoch_ns: i128) -> (i128, i128) {
+    let boot_ns = i128::from(ticks) * 1_000_000_000 / hz;
+    // A fractional microsecond in the birth tick can carry into the epoch.
+    ((epoch_ns + boot_ns).div_euclid(1000), boot_ns / 1000)
+}
+
 pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessIdentity>> {
     let Some(directory) = process_directory(root, pid)? else {
         return Ok(None);
@@ -212,10 +218,9 @@ pub(crate) fn read_from(root: &procfs::View, pid: u32) -> Result<Option<ProcessI
     } else {
         ticks
     };
-    let since_boot = u128::from(ticks) * 1_000_000 / hz as u128;
     let lower = boot_epoch_lower(before, after, i128::from(hz))?;
     // /proc btime truncates a whole second in addition to the birth tick.
-    let micros = (lower + offset).div_euclid(1000) + since_boot as i128;
+    let (micros, since_boot) = birth_micros(ticks, i128::from(hz), lower + offset);
     let micros = u64::try_from(micros)
         .map_err(|_| failure("layout-mismatch", "process start time overflow"))?;
     let since_boot = u64::try_from(since_boot).map_err(|_| {
@@ -262,7 +267,21 @@ fn birth_ticks(fields: &[&str]) -> Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{boot_epoch_lower, clock_sample_bounds, group_exited, mount_permissive};
+    use super::{
+        birth_micros, boot_epoch_lower, clock_sample_bounds, group_exited, mount_permissive,
+    };
+
+    #[test]
+    fn rounds_epoch_after_combining_clock_and_birth_tick() {
+        assert_eq!(birth_micros(1, 1024, 437), (976, 976));
+        assert_eq!(birth_micros(1, 1024, 438), (977, 976));
+        assert_eq!(birth_micros(1, 1024, -976_562), (0, 976));
+        assert_eq!(birth_micros(1, 1024, -976_563), (-1, 976));
+        assert_eq!(birth_micros(1, 3, 667), (333_334, 333_333));
+        assert_eq!(birth_micros(1, 100, 999), (10_000, 10_000));
+        let wide = i128::from(u64::MAX) * 1_000_000;
+        assert_eq!(birth_micros(u64::MAX, 1, 0), (wide, wide));
+    }
 
     #[test]
     fn distinguishes_a_detached_group_from_a_non_leader() {
