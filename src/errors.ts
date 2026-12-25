@@ -6,7 +6,7 @@ export type ProcSafeErrorCode =
 
 export class ProcSafeError extends Error {
   readonly code: ProcSafeErrorCode;
-  readonly details?: Readonly<Record<string, unknown>>;
+  readonly details?: Readonly<Record<string, unknown>> | undefined;
 
   constructor(code: ProcSafeErrorCode, message: string,
     options: { cause?: unknown; details?: Readonly<Record<string, unknown>> } = {}) {
