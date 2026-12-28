@@ -1297,9 +1297,9 @@ mod tests {
     #[test]
     fn missing_process_output_releases_the_other_created_handle() {
         let name = format!("proc-safe-spawn-output-{}", std::process::id());
-        let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+        let owner = create_job(Some(name.clone()), false, false).unwrap();
         let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
-        info.hThread = owner.handle.0.take().unwrap();
+        info.hThread = owner.handle.borrow_mut().0.take().unwrap();
         info.dwProcessId = 17;
         let error = take_created_process(&info).err().unwrap();
         assert!(error.reason.starts_with("layout-mismatch:"));
@@ -1310,8 +1310,8 @@ mod tests {
     fn incomplete_pipe_outputs_release_each_acquired_handle() {
         for case in ["missing-reader", "invalid-writer", "alias"] {
             let name = format!("proc-safe-pipe-{case}-{}", std::process::id());
-            let mut owner = create_job(Some(name.clone()), false, false).unwrap();
-            let acquired = owner.handle.0.take().unwrap();
+            let owner = create_job(Some(name.clone()), false, false).unwrap();
+            let acquired = owner.handle.borrow_mut().0.take().unwrap();
             let (read, write) = match case {
                 "missing-reader" => (null_mut(), acquired),
                 "invalid-writer" => (acquired, INVALID_HANDLE_VALUE),
