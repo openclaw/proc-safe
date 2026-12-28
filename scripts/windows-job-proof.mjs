@@ -405,7 +405,7 @@ async function doctorOrder(worker, terminate) {
 async function memberSnapshots() {
   // The fixture grandchild blocks on stdin until its parent permits an ordinary exit.
   const tree = `
-    const child = require("node:child_process").spawn(${JSON.stringify(fixture)}, ["owner"]);
+    const child = require("node:child_process").spawn(${JSON.stringify(fixture)}, ["owner"], { windowsHide: true });
     child.stdout.once("data", () => console.log(child.pid));
     child.once("exit", code => { process.exitCode = code ?? 1; });
     process.stdin.on("end", () => child.stdin.end()).resume();
@@ -418,14 +418,16 @@ async function memberSnapshots() {
       root = job.spawn({ executable: process.execPath, commandLine: [process.execPath, "-e", tree].map(quote).join(" "), stdin: "pipe" });
       const output = collect(root);
       await until(() => { output.poll(); return /^\d+\s*$/u.test(output.out()); });
+      // Windows can include auxiliary processes in the Job. Verify the fixture identities.
+      const members = job.processIds();
       for (const pid of [root.pid, Number(output.out().trim())]) {
+        assert.ok(members.includes(pid));
         // The oracle waits on its own original process handles, independently of the snapshot.
         const pin = PinnedProcess.open(pid, { access: "lifetime-owner" });
         assert.ok(pin);
         pins.push(pin);
         assert.equal(pin.identity.exited, false);
       }
-      assert.equal(job.accounting().activeProcesses, 2);
       snapshot = job.snapshotMembers();
       assert.equal(snapshot.settled(), false);
       if (mode === "added-member") {
