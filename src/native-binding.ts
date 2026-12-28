@@ -20,9 +20,14 @@ export interface NativeJob {
   assign(process: NativePinnedProcess): void;
   spawn(executable: string, commandLine: string, cwd: string | undefined, environment: string[] | undefined, pipeStdin: boolean): NativeJobChild;
   processIds(): number[];
+  snapshotMembers(): NativeJobMemberSnapshot;
   accounting(): { activeProcesses: number; totalProcesses: number; terminatedProcesses: number };
   terminate(exitCode: number): void;
   retain(): void;
+  close(): void;
+}
+export interface NativeJobMemberSnapshot {
+  settled(): boolean;
   close(): void;
 }
 export interface NativeJobChild {

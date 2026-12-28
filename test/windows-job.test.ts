@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { test, expect } from "vitest";
-import { isSupported, WindowsJob, WindowsJobChild, PinnedProcess, isCurrentProcessInJob } from "../src/windows-job.js";
+import { isSupported, WindowsJob, WindowsJobChild, WindowsJobMemberSnapshot, PinnedProcess, isCurrentProcessInJob } from "../src/windows-job.js";
 
 test("resources cannot be fabricated through JavaScript constructors", () => {
-  for (const constructor of [WindowsJob, WindowsJobChild, PinnedProcess]) {
+  for (const constructor of [WindowsJob, WindowsJobChild, WindowsJobMemberSnapshot, PinnedProcess]) {
     expect(() => Reflect.construct(constructor, [{}])).toThrow(expect.objectContaining({ code: "invalid-argument" }));
   }
 });

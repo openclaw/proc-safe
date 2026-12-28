@@ -1,6 +1,10 @@
 import { PinnedProcess, WindowsJob, bindCurrentProcessLifetimeTo, spawnWindowsProcess, type WindowsProcessSpawnOptions } from "../src/windows-job.js";
 
 const observer = PinnedProcess.open(123);
+const snapshot = WindowsJob.create().snapshotMembers();
+const settled: boolean = snapshot.settled();
+void settled;
+snapshot[Symbol.dispose]();
 const owner = PinnedProcess.open(123, { access: "lifetime-owner", expect: { startTimeMicros: 456 } });
 const member = PinnedProcess.open(123, { access: "job-member", expect: { imagePath: "example.exe" } });
 if (observer) {

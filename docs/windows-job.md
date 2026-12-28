@@ -38,8 +38,14 @@ class WindowsJob implements Disposable {
   assignProcess(target: PinnedProcess): void;
   spawn(options: WindowsJobSpawnOptions): WindowsJobChild;
   processIds(): number[];
+  snapshotMembers(): WindowsJobMemberSnapshot;
   accounting(): { readonly activeProcesses: number; readonly totalProcesses: number; readonly terminatedProcesses: number };
   terminate(exitCode: number): void;
+  close(): void;
+  [Symbol.dispose](): void;
+}
+class WindowsJobMemberSnapshot implements Disposable {
+  settled(): boolean;
   close(): void;
   [Symbol.dispose](): void;
 }
@@ -108,6 +114,21 @@ existing job. `open` returns null only for a proven missing name; denial throws.
 new local handle: all owners must close before kill-on-close takes effect. Job enumeration
 returns one complete observation, bounded to 4096 members, or throws `incomplete`; the list
 is not authority to act on a PID. Accounting and enumeration do not wait for extinction.
+
+`job.snapshotMembers()` retains query-and-synchronize process handles for the current
+census, verifying each handle belongs to this Job. To confirm completion after
+termination, capture while the intended processes are members and **before any owner
+starts terminating the Job**. A snapshot cannot establish completion of processes
+already absent from the census. It throws `incomplete` if membership
+changes during capture or a listed process disappears. Access denial remains `access-denied`.
+`snapshot.settled()` samples once. It returns true when every captured handle is signaled,
+the Job has zero active processes, and Windows reports the same 32-bit lifetime admission
+count. A changed admission count throws `incomplete`, even if the new member has exited.
+For equality to exclude later admissions, fewer than 2³² admissions may occur between
+capture and the sample.
+The caller owns subsequent admissions, deadlines and termination. Closing the Job
+invalidates observation. Closing the snapshot releases its member handles. The snapshot
+does not extend the lifetime of the Job or its kill-on-close handle.
 
 Job creation and spawn surface throwing option or environment reads as `operation-failed`
 with the original cause before acquiring the job or creating the child. A supplied spawn

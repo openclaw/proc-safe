@@ -4,7 +4,7 @@ import path from "node:path";
 import { isUint8Array } from "node:util/types";
 import { ProcSafeError } from "./errors.js";
 import type { ProcessIdentity } from "./identity.js";
-import { requireNativeMethods, type NativeJob, type NativeJobChild, type NativePinnedProcess } from "./native-binding.js";
+import { requireNativeMethods, type NativeJob, type NativeJobChild, type NativeJobMemberSnapshot, type NativePinnedProcess } from "./native-binding.js";
 import { fromNativeError } from "./native-error.js";
 import { isNulFreeUnicode } from "./native-text.js";
 import { readInput, readOption } from "./options.js";
@@ -22,8 +22,10 @@ const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype);
 const key = Symbol();
 const jobs = new WeakMap<WindowsJob, NativeJob>();
 const children = new WeakMap<WindowsJobChild, NativeJobChild>();
+const snapshots = new WeakMap<WindowsJobMemberSnapshot, NativeJobMemberSnapshot>();
 const pinned = new WeakMap<PinnedProcess, NativePinnedProcess>();
 let createChild: (native: NativeJobChild) => WindowsJobChild;
+let createSnapshot: (native: NativeJobMemberSnapshot) => WindowsJobMemberSnapshot;
 function call<T>(fn: () => T): T {
   try { return fn(); } catch (error) { throw fromNativeError(error); }
 }
@@ -132,11 +134,26 @@ export class WindowsJob implements Disposable {
     return createChild(call(() => job.spawn(executable, commandLine, cwd, environment, stdin === "pipe")));
   }
   processIds(): number[] { return call(() => nativeOwner(jobs, this).processIds()); }
+  /** Capture while the intended members are present, before any owner starts Job termination. */
+  snapshotMembers(): WindowsJobMemberSnapshot {
+    return createSnapshot(call(() => nativeOwner(jobs, this).snapshotMembers()));
+  }
   accounting(): { readonly activeProcesses: number; readonly totalProcesses: number; readonly terminatedProcesses: number } {
     return Object.freeze(call(() => nativeOwner(jobs, this).accounting()));
   }
   terminate(exitCode: number): void { uint(exitCode, "exitCode"); call(() => nativeOwner(jobs, this).terminate(exitCode)); }
   close(): void { closeOwner(jobs, this); }
+  [Symbol.dispose](): void { this.close(); }
+}
+
+export class WindowsJobMemberSnapshot implements Disposable {
+  private constructor(native: NativeJobMemberSnapshot, token: symbol) {
+    if (token !== key) throw new ProcSafeError("invalid-argument", "snapshots are created by WindowsJob.snapshotMembers");
+    snapshots.set(this, native); Object.freeze(this);
+  }
+  static { createSnapshot = native => new WindowsJobMemberSnapshot(native, key); }
+  settled(): boolean { return call(() => nativeOwner(snapshots, this).settled()); }
+  close(): void { closeOwner(snapshots, this); }
   [Symbol.dispose](): void { this.close(); }
 }
 
