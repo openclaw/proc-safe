@@ -9,9 +9,12 @@ use crate::{
 use napi::{Result, bindgen_prelude::Buffer};
 use napi_derive::napi;
 use std::{
+    cell::RefCell,
     ffi::c_void,
     mem::{size_of, zeroed},
+    os::windows::io::{AsRawHandle, OwnedHandle},
     ptr::{null, null_mut},
+    rc::{Rc, Weak},
 };
 use windows_sys::Win32::{
     Foundation::*,
@@ -471,7 +474,7 @@ impl NativePinnedProcess {
         let owner = self.handle.get()?;
         live(owner)?;
         let job = create_job(None, true, allow_breakaway.unwrap_or(false))?;
-        let local = job.handle.get()?;
+        let local = job.raw()?;
         let mut remote = null_mut();
         if unsafe {
             DuplicateHandle(
@@ -530,7 +533,13 @@ impl NativePinnedProcess {
 
 #[napi]
 pub struct NativeJob {
-    handle: Handle,
+    handle: Rc<RefCell<Handle>>,
+}
+
+impl NativeJob {
+    fn raw(&self) -> Result<HANDLE> {
+        self.handle.borrow().get()
+    }
 }
 
 fn create_job(name: Option<String>, kill: bool, allow_breakaway: bool) -> Result<NativeJob> {
@@ -559,7 +568,9 @@ fn create_job(name: Option<String>, kill: bool, allow_breakaway: bool) -> Result
     {
         return Err(win_error("SetInformationJobObject"));
     }
-    Ok(NativeJob { handle })
+    Ok(NativeJob {
+        handle: Rc::new(RefCell::new(handle)),
+    })
 }
 
 #[napi]
@@ -585,7 +596,7 @@ pub fn open_windows_job(name: String) -> Result<Option<NativeJob>> {
         return Ok(None);
     }
     Ok(Some(NativeJob {
-        handle: Handle::new(raw, "OpenJobObjectW")?,
+        handle: Rc::new(RefCell::new(Handle::new(raw, "OpenJobObjectW")?)),
     }))
 }
 
@@ -596,11 +607,80 @@ pub struct JobAccounting {
     pub terminated_processes: u32,
 }
 
+fn job_accounting(handle: HANDLE) -> Result<JobAccounting> {
+    let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { zeroed() };
+    let mut bytes = 0;
+    if unsafe {
+        QueryInformationJobObject(
+            handle,
+            JobObjectBasicAccountingInformation,
+            (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+            size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+            &mut bytes,
+        )
+    } == 0
+    {
+        return Err(win_error("QueryInformationJobObject(accounting)"));
+    }
+    if bytes as usize != size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() {
+        return Err(failure("layout-mismatch", "invalid job accounting size"));
+    }
+    Ok(JobAccounting {
+        active_processes: info.ActiveProcesses,
+        total_processes: info.TotalProcesses,
+        terminated_processes: info.TotalTerminatedProcesses,
+    })
+}
+
+#[napi]
+pub struct NativeJobMemberSnapshot {
+    // Observing members must not keep a kill-on-close Job alive.
+    job: Weak<RefCell<Handle>>,
+    members: Option<Vec<OwnedHandle>>,
+    total: u32,
+}
+
+#[napi]
+impl NativeJobMemberSnapshot {
+    #[napi]
+    pub fn settled(&self) -> Result<bool> {
+        let members = self
+            .members
+            .as_ref()
+            .ok_or_else(|| failure("invalid-argument", "snapshot is closed"))?;
+        let owner = self
+            .job
+            .upgrade()
+            .ok_or_else(|| failure("invalid-argument", "snapshot Job is closed"))?;
+        let mut exited = true;
+        for member in members {
+            if !process_exited(member.as_raw_handle())? {
+                exited = false;
+                break;
+            }
+        }
+        // Read accounting last to include admissions made during the handle checks.
+        let current = job_accounting(owner.borrow().get()?)?;
+        if current.total_processes != self.total {
+            return Err(failure(
+                "incomplete",
+                "Job admissions changed after the member snapshot",
+            ));
+        }
+        Ok(exited && current.active_processes == 0)
+    }
+
+    #[napi]
+    pub fn close(&mut self) {
+        self.members.take();
+    }
+}
+
 #[napi]
 impl NativeJob {
     #[napi]
     pub fn assign_current(&self) -> Result<()> {
-        if unsafe { AssignProcessToJobObject(self.handle.get()?, GetCurrentProcess()) } == 0 {
+        if unsafe { AssignProcessToJobObject(self.raw()?, GetCurrentProcess()) } == 0 {
             return Err(win_error("AssignProcessToJobObject"));
         }
         Ok(())
@@ -613,46 +693,71 @@ impl NativeJob {
         if read_handle(process.pid, handle)?.exited {
             return Err(failure("operation-failed", "pinned process has exited"));
         }
-        if unsafe { AssignProcessToJobObject(self.handle.get()?, handle) } == 0 {
+        if unsafe { AssignProcessToJobObject(self.raw()?, handle) } == 0 {
             return Err(win_error("AssignProcessToJobObject"));
         }
         Ok(())
     }
     #[napi]
     pub fn close(&mut self) -> Result<()> {
-        self.handle.close()
+        self.handle.borrow_mut().close()
     }
     #[napi]
     pub fn retain(&mut self) -> Result<()> {
         self.assign_current()?;
         // Deliberately relinquish Rust/JS ownership. The OS closes this at process exit,
         // including after Worker teardown or a crash; no JS finalizer may kill the caller.
-        self.handle.0.take();
+        self.handle.borrow_mut().0.take();
         Ok(())
     }
     #[napi]
     pub fn accounting(&self) -> Result<JobAccounting> {
-        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { zeroed() };
-        let mut bytes = 0;
-        if unsafe {
-            QueryInformationJobObject(
-                self.handle.get()?,
-                JobObjectBasicAccountingInformation,
-                (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
-                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
-                &mut bytes,
-            )
-        } == 0
+        job_accounting(self.raw()?)
+    }
+    #[napi]
+    pub fn snapshot_members(&self) -> Result<NativeJobMemberSnapshot> {
+        // Resources absent from this census cannot be pinned retroactively after termination.
+        let job = self.raw()?;
+        let before = job_accounting(job)?;
+        let pids = self.process_ids()?;
+        if pids.len() != before.active_processes as usize {
+            return Err(failure(
+                "incomplete",
+                "Job membership changed before pinning",
+            ));
+        }
+        let mut members = Vec::with_capacity(pids.len());
+        for pid in pids {
+            let member = crate::windows::open_process(
+                pid,
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            )?
+            .ok_or_else(|| failure("incomplete", "Job member exited before pinning"))?;
+            let mut inside = 0;
+            if unsafe { IsProcessInJob(member.as_raw_handle(), job, &mut inside) } == 0 {
+                return Err(win_error("IsProcessInJob(snapshot member)"));
+            }
+            if inside == 0 {
+                return Err(failure(
+                    "incomplete",
+                    "pinned process is not a member of this Job",
+                ));
+            }
+            members.push(member);
+        }
+        let after = job_accounting(job)?;
+        if before.total_processes != after.total_processes
+            || before.active_processes != after.active_processes
         {
-            return Err(win_error("QueryInformationJobObject(accounting)"));
+            return Err(failure(
+                "incomplete",
+                "Job membership changed during pinning",
+            ));
         }
-        if bytes as usize != size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() {
-            return Err(failure("layout-mismatch", "invalid job accounting size"));
-        }
-        Ok(JobAccounting {
-            active_processes: info.ActiveProcesses,
-            total_processes: info.TotalProcesses,
-            terminated_processes: info.TotalTerminatedProcesses,
+        Ok(NativeJobMemberSnapshot {
+            job: Rc::downgrade(&self.handle),
+            members: Some(members),
+            total: after.total_processes,
         })
     }
     #[napi]
@@ -664,7 +769,7 @@ impl NativeJob {
         let mut returned = 0;
         if unsafe {
             QueryInformationJobObject(
-                self.handle.get()?,
+                self.raw()?,
                 JobObjectBasicProcessIdList,
                 storage.as_mut_ptr().cast(),
                 bytes as u32,
@@ -702,7 +807,7 @@ impl NativeJob {
     }
     #[napi]
     pub fn terminate(&self, exit_code: u32) -> Result<()> {
-        if unsafe { TerminateJobObject(self.handle.get()?, exit_code) } == 0 {
+        if unsafe { TerminateJobObject(self.raw()?, exit_code) } == 0 {
             return Err(win_error("TerminateJobObject"));
         }
         Ok(())
@@ -788,7 +893,7 @@ impl NativeJob {
         }
         let attributes_guard = Attributes(ptr);
         let inherited = [stdin.get()?, stdout_write.get()?, stderr_write.get()?];
-        let jobs = [self.handle.get()?];
+        let jobs = [self.raw()?];
         for (attribute, values) in [
             (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.as_slice()),
             (PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs.as_slice()),
@@ -1192,9 +1297,9 @@ mod tests {
     #[test]
     fn missing_process_output_releases_the_other_created_handle() {
         let name = format!("proc-safe-spawn-output-{}", std::process::id());
-        let mut owner = create_job(Some(name.clone()), false, false).unwrap();
+        let owner = create_job(Some(name.clone()), false, false).unwrap();
         let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
-        info.hThread = owner.handle.0.take().unwrap();
+        info.hThread = owner.handle.borrow_mut().0.take().unwrap();
         info.dwProcessId = 17;
         let error = take_created_process(&info).err().unwrap();
         assert!(error.reason.starts_with("layout-mismatch:"));
@@ -1205,8 +1310,8 @@ mod tests {
     fn incomplete_pipe_outputs_release_each_acquired_handle() {
         for case in ["missing-reader", "invalid-writer", "alias"] {
             let name = format!("proc-safe-pipe-{case}-{}", std::process::id());
-            let mut owner = create_job(Some(name.clone()), false, false).unwrap();
-            let acquired = owner.handle.0.take().unwrap();
+            let owner = create_job(Some(name.clone()), false, false).unwrap();
+            let acquired = owner.handle.borrow_mut().0.take().unwrap();
             let (read, write) = match case {
                 "missing-reader" => (null_mut(), acquired),
                 "invalid-writer" => (acquired, INVALID_HANDLE_VALUE),
@@ -1263,7 +1368,7 @@ mod tests {
             assert_ne!(
                 unsafe {
                     QueryInformationJobObject(
-                        job.handle.get().unwrap(),
+                        job.raw().unwrap(),
                         JobObjectExtendedLimitInformation,
                         (&mut observed as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
                         size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,

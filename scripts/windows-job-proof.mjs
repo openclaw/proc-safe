@@ -402,7 +402,63 @@ async function doctorOrder(worker, terminate) {
   }
 }
 
+async function memberSnapshots() {
+  // The fixture grandchild blocks on stdin until its parent permits an ordinary exit.
+  const tree = `
+    const child = require("node:child_process").spawn(${JSON.stringify(fixture)}, ["owner"], { windowsHide: true });
+    child.stdout.once("data", () => console.log(child.pid));
+    child.once("exit", code => { process.exitCode = code ?? 1; });
+    process.stdin.on("end", () => child.stdin.end()).resume();
+  `;
+  for (const mode of ["exit", "terminate", "added-member"]) {
+    const job = WindowsJob.create();
+    const pins = [];
+    let root, snapshot, extra;
+    try {
+      root = job.spawn({ executable: process.execPath, commandLine: [process.execPath, "-e", tree].map(quote).join(" "), stdin: "pipe" });
+      const output = collect(root);
+      await until(() => { output.poll(); return /^\d+\s*$/u.test(output.out()); });
+      // Windows can include auxiliary processes in the Job. Verify the fixture identities.
+      const members = job.processIds();
+      for (const pid of [root.pid, Number(output.out().trim())]) {
+        assert.ok(members.includes(pid));
+        // The oracle waits on its own original process handles, independently of the snapshot.
+        const pin = PinnedProcess.open(pid, { access: "lifetime-owner" });
+        assert.ok(pin);
+        pins.push(pin);
+        assert.equal(pin.identity.exited, false);
+      }
+      snapshot = job.snapshotMembers();
+      assert.equal(snapshot.settled(), false);
+      if (mode === "added-member") {
+        extra = inputFixture(job, "membership", [], "null");
+        assert.equal((await drain(extra)).code, 0);
+        assert.throws(() => snapshot.settled(), e => e.code === "incomplete");
+      }
+      if (mode === "terminate") job.terminate(19);
+      else root.closeStdin();
+      if (mode === "added-member") {
+        await until(() => job.accounting().activeProcesses === 0 && pins.every(pin => pin.identity.exited));
+        assert.throws(() => snapshot.settled(), e => e.code === "incomplete");
+      } else {
+        await until(() => snapshot.settled());
+        assert.ok(pins.every(pin => pin.identity.exited));
+        assert.equal(job.accounting().activeProcesses, 0);
+      }
+      assert.equal((await drain(root)).code, mode === "terminate" ? 19 : 0);
+      job.close();
+      assert.throws(() => snapshot.settled(), e => e.code === "invalid-argument");
+      snapshot.close();
+      assert.throws(() => snapshot.settled(), e => e.code === "invalid-argument");
+    } finally {
+      job.close(); snapshot?.close(); extra?.close(); root?.close();
+      for (const pin of pins) pin.close();
+    }
+  }
+}
+
 async function operations() {
+  await memberSnapshots();
   assert.equal(isSupported(), true);
   const self = PinnedProcess.open(process.pid);
   assert.ok(Object.isFrozen(self));
